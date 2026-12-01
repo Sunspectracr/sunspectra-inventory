@@ -5,6 +5,7 @@ import {
   esc, money, num, fmtDate, toast, withLoading, errorBox, openDialog, closeDialog,
   confirmDialog, summaryMap, optionsHtml, statusBadge, coverText, drawChart, addDays
 } from './utils.js';
+import { COLOR } from './theme.js';
 
 export const CATEGORIES = ['Sunscreen', 'Sunscreen Stick', 'Tinted Sunscreen', 'Lip Balm', 'Makeup', 'Skincare', 'Kit', 'Accessory'];
 const UNITS = ['unit', 'ml', 'g'];
@@ -261,8 +262,8 @@ function drawStockChart(canvas, movements, counts) {
     type: 'line',
     data: {
       datasets: [
-        { label: t('fc.stock'), data: [...byDate].map(([x, y]) => ({ x, y })), borderColor: '#0f766e', backgroundColor: '#0f766e', stepped: true, pointRadius: 0 },
-        { label: t('fc.counted'), type: 'scatter', data: counts.map((c) => ({ x: c.date, y: c.counted_qty })), backgroundColor: '#e8734a', pointRadius: 5 }
+        { label: t('fc.stock'), data: [...byDate].map(([x, y]) => ({ x, y })), borderColor: COLOR.green, backgroundColor: COLOR.green, stepped: true, pointRadius: 0 },
+        { label: t('fc.counted'), type: 'scatter', data: counts.map((c) => ({ x: c.date, y: c.counted_qty })), backgroundColor: COLOR.papaya, pointRadius: 5 }
       ]
     },
     options: {
@@ -308,8 +309,8 @@ function drawForecastChart(canvas, movements, f, today) {
     data: {
       labels,
       datasets: [
-        { type: 'bar', label: t('fc.weeklySales'), data: [...sold, ...future.map(() => null)], backgroundColor: '#e8734a', yAxisID: 'y' },
-        { type: 'line', label: t('fc.projected'), data: projected, borderColor: '#0f766e', borderDash: [6, 4], pointRadius: 2, spanGaps: false, yAxisID: 'y1' }
+        { type: 'bar', label: t('fc.weeklySales'), data: [...sold, ...future.map(() => null)], backgroundColor: COLOR.papaya, yAxisID: 'y' },
+        { type: 'line', label: t('fc.projected'), data: projected, borderColor: COLOR.green, borderDash: [6, 4], pointRadius: 2, spanGaps: false, yAxisID: 'y1' }
       ]
     },
     options: {

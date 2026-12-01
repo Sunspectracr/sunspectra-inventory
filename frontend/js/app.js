@@ -2,6 +2,7 @@
 import { isLoggedIn, getSession, saveSession, clearSession, getBootstrap } from './api.js';
 import { t, getLang, setLang, translateStatic } from './i18n.js';
 import { esc, withLoading, errorBox, loadingHtml, closeDialog } from './utils.js';
+import { logoSvg } from './theme.js';
 import * as dashboard from './dashboard.js';
 import * as products from './products.js';
 import * as movements from './movements.js';
@@ -88,7 +89,7 @@ function renderLogin() {
   app.innerHTML = `
     <form class="card login" id="login-form" novalidate>
       <div class="actions-row" style="justify-content:space-between">
-        <h1>${esc(t('login.title'))}</h1>
+        <h1>${logoSvg(34)} ${esc(t('login.title'))}</h1>
         <button type="button" class="lang-toggle" id="login-lang">${getLang() === 'es' ? 'EN' : 'ES'}</button>
       </div>
       <p class="muted">${esc(t('login.subtitle'))}</p>
@@ -166,4 +167,5 @@ window.addEventListener('hashchange', route);
 window.addEventListener('auth-lost', route);
 
 setLang(getLang());
+document.querySelector('.brand').insertAdjacentHTML('afterbegin', logoSvg(26));
 route();

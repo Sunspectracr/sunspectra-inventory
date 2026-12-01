@@ -9,11 +9,10 @@ import {
   esc, money, money0, num, pct, fmtDate, productMap, statusBadge, coverText, drawChart, errorBox, loadingHtml,
   tile, sparkSlot, sparkline, addSparklines, deltaBadge
 } from './utils.js';
+import { COLOR, PALETTE as COLORS, CHANNEL_COLORS } from './theme.js';
 
 const TABS = ['stock', 'sales', 'ops'];
 const PERIODS = [30, 90, 365];
-const COLORS = ['#0f766e', '#e8734a', '#6366f1', '#f59e0b', '#14b8a6', '#ec4899', '#84cc16', '#0ea5e9', '#a855f7', '#94a3b8'];
-const CHANNEL_COLORS = { B2C: '#0f766e', B2B2C: '#e8734a', B2B: '#6366f1', INTERNAL: '#94a3b8' };
 const CHANNELS = ['B2C', 'B2B2C', 'B2B', 'INTERNAL'];
 const STATUS_RANK = { 'OUT': 0, 'REORDER NOW': 1, 'LOW': 2, 'OK': 3, 'INACTIVE': 4 };
 
@@ -240,16 +239,16 @@ function addStockTrends(body, k) {
   later(() => {
     drawChart(document.getElementById('chart-stock-trend'), {
       data: { labels, datasets: [
-        lineSet(t('kpi.series.units'), m.map((x) => x.stock.units), '#0f766e', { yAxisID: 'y' }),
-        lineSet(t('kpi.series.value'), m.map((x) => x.stock.value), '#e8734a', { yAxisID: 'y1' })
+        lineSet(t('kpi.series.units'), m.map((x) => x.stock.units), COLOR.green, { yAxisID: 'y' }),
+        lineSet(t('kpi.series.value'), m.map((x) => x.stock.value), COLOR.papaya, { yAxisID: 'y1' })
       ] },
       options: baseOptions({ scales: { y: { beginAtZero: true, position: 'left' }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false } } } })
     });
     if (hasCover) {
       drawChart(document.getElementById('chart-cover-trend'), {
         data: { labels, datasets: [
-          { type: 'bar', label: t('kpi.series.out'), data: m.map((x) => x.stock.out), backgroundColor: '#fca5a5', yAxisID: 'y1' },
-          lineSet(t('kpi.series.cover'), m.map((x) => x.stock.cover), '#0f766e', { yAxisID: 'y' })
+          { type: 'bar', label: t('kpi.series.out'), data: m.map((x) => x.stock.out), backgroundColor: COLOR.papayaTint, yAxisID: 'y1' },
+          lineSet(t('kpi.series.cover'), m.map((x) => x.stock.cover), COLOR.green, { yAxisID: 'y' })
         ] },
         options: baseOptions({ scales: { y: { beginAtZero: true, position: 'left' }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { precision: 0 } } } })
       });
@@ -257,7 +256,7 @@ function addStockTrends(body, k) {
     if (hasSlow) {
       drawChart(document.getElementById('chart-slow-trend'), {
         type: 'bar',
-        data: { labels, datasets: [{ label: t('kpi.series.slowValue'), data: m.map((x) => x.stock.slow_value), backgroundColor: '#f59e0b' }] },
+        data: { labels, datasets: [{ label: t('kpi.series.slowValue'), data: m.map((x) => x.stock.slow_value), backgroundColor: COLOR.gold }] },
         options: baseOptions({ scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } })
       });
     }
@@ -307,7 +306,7 @@ function renderSales(body, boot, k) {
   // Channel table + doughnut, and the month-by-month share chart.
   const channelTable = table(
     [[t('col.channel')], [t('kpi.col.units'), true], [t('kpi.estRevenue'), true], [t('kpi.col.share'), true], [t('kpi.col.margin'), true]],
-    k.by_channel.map((c) => [`<span class="legend-dot" style="background:${CHANNEL_COLORS[c.channel] || '#94a3b8'}"></span>${esc(t('channel.' + c.channel))}`,
+    k.by_channel.map((c) => [`<span class="legend-dot" style="background:${CHANNEL_COLORS[c.channel] || COLOR.grey}"></span>${esc(t('channel.' + c.channel))}`,
       num(c.units), money0(c.revenue), pct(c.revenue_share), money0(c.margin)]));
 
   // The "vs before" column only appears when there are sales from the previous period to compare with.
@@ -317,10 +316,10 @@ function renderSales(body, boot, k) {
 
   const kitCard = hasKits && card(t('kpi.kitMix'), `
       <div class="muted small">${esc(t('kpi.estRevenue'))}</div>
-      <div class="mixbar" aria-hidden="true"><span style="width:${(k.kit.revenue_share * 100).toFixed(1)}%;background:#e8734a"></span><span style="flex:1;background:#0f766e"></span></div>
+      <div class="mixbar" aria-hidden="true"><span style="width:${(k.kit.revenue_share * 100).toFixed(1)}%;background:${COLOR.papaya}"></span><span style="flex:1;background:${COLOR.green}"></span></div>
       ${table([[''], [t('kpi.col.units'), true], [t('kpi.col.share'), true], [t('kpi.estRevenue'), true], [t('kpi.col.share'), true]], [
-        [`<span class="legend-dot" style="background:#e8734a"></span>${esc(t('kpi.kits'))}`, num(k.kit.units), pct(k.kit.units_share), money0(k.kit.revenue), pct(k.kit.revenue_share)],
-        [`<span class="legend-dot" style="background:#0f766e"></span>${esc(t('kpi.singles'))}`, num(k.units - k.kit.units), pct(1 - k.kit.units_share), money0(k.revenue - k.kit.revenue), pct(1 - k.kit.revenue_share)]
+        [`<span class="legend-dot" style="background:${COLOR.papaya}"></span>${esc(t('kpi.kits'))}`, num(k.kit.units), pct(k.kit.units_share), money0(k.kit.revenue), pct(k.kit.revenue_share)],
+        [`<span class="legend-dot" style="background:${COLOR.green}"></span>${esc(t('kpi.singles'))}`, num(k.units - k.kit.units), pct(1 - k.kit.units_share), money0(k.revenue - k.kit.revenue), pct(1 - k.kit.revenue_share)]
       ])}
       ${hasTrend ? `<h3>${esc(t('kpi.kitTrend'))}</h3>${canvasBox('chart-kit', true)}` : ''}`);
 
@@ -370,14 +369,14 @@ function renderSales(body, boot, k) {
     drawUnits();
     drawChart(document.getElementById('chart-revenue'), {
       data: { labels, datasets: [
-        { type: 'bar', label: t('kpi.series.revenue'), data: m.map((x) => x.revenue), backgroundColor: '#e8734a', yAxisID: 'y' },
-        lineSet(t('kpi.series.marginPct'), m.map((x) => (x.revenue > 0 ? Math.round((x.margin / x.revenue) * 1000) / 10 : null)), '#0f766e', { yAxisID: 'y1' })
+        { type: 'bar', label: t('kpi.series.revenue'), data: m.map((x) => x.revenue), backgroundColor: COLOR.papaya, yAxisID: 'y' },
+        lineSet(t('kpi.series.marginPct'), m.map((x) => (x.revenue > 0 ? Math.round((x.margin / x.revenue) * 1000) / 10 : null)), COLOR.green, { yAxisID: 'y1' })
       ] },
       options: baseOptions({ scales: { y: { beginAtZero: true, position: 'left' }, y1: { beginAtZero: true, max: 100, position: 'right', grid: { drawOnChartArea: false }, ticks: percentTicks } } })
     });
     drawChart(document.getElementById('chart-channel'), {
       type: 'doughnut',
-      data: { labels: k.by_channel.map((c) => t('channel.' + c.channel)), datasets: [{ data: k.by_channel.map((c) => c.revenue), backgroundColor: k.by_channel.map((c) => CHANNEL_COLORS[c.channel] || '#94a3b8') }] },
+      data: { labels: k.by_channel.map((c) => t('channel.' + c.channel)), datasets: [{ data: k.by_channel.map((c) => c.revenue), backgroundColor: k.by_channel.map((c) => CHANNEL_COLORS[c.channel] || COLOR.grey) }] },
       options: { maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
     });
     if (hasTrend) {
@@ -392,19 +391,19 @@ function renderSales(body, boot, k) {
       });
       if (hasKits) {
         drawChart(document.getElementById('chart-kit'), {
-          data: { labels, datasets: [lineSet(t('kpi.kitShare'), kitShareSeries.map((v) => (v === null ? null : Math.round(v * 1000) / 10)), '#e8734a')] },
+          data: { labels, datasets: [lineSet(t('kpi.kitShare'), kitShareSeries.map((v) => (v === null ? null : Math.round(v * 1000) / 10)), COLOR.papaya)] },
           options: baseOptions({ scales: { y: { beginAtZero: true, ticks: percentTicks } }, plugins: { legend: { display: false } } })
         });
       }
       if (top3Series.filter((v) => v !== null).length >= 2) {
         drawChart(document.getElementById('chart-top3'), {
-          data: { labels, datasets: [lineSet(t('kpi.top3'), top3Series.map((v) => (v === null ? null : Math.round(v * 1000) / 10)), '#6366f1')] },
+          data: { labels, datasets: [lineSet(t('kpi.top3'), top3Series.map((v) => (v === null ? null : Math.round(v * 1000) / 10)), COLOR.brown)] },
           options: baseOptions({ scales: { y: { beginAtZero: true, max: 100, ticks: percentTicks } }, plugins: { legend: { display: false } } })
         });
       }
       if (orderUnitsSeries.filter((v) => v !== null).length >= 2) {
         drawChart(document.getElementById('chart-orders'), {
-          data: { labels, datasets: [lineSet(t('kpi.col.avgUnits'), orderUnitsSeries.map((v) => (v === null ? null : Math.round(v * 10) / 10)), '#0f766e')] },
+          data: { labels, datasets: [lineSet(t('kpi.col.avgUnits'), orderUnitsSeries.map((v) => (v === null ? null : Math.round(v * 10) / 10)), COLOR.green)] },
           options: baseOptions({ scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } })
         });
       }
@@ -516,9 +515,9 @@ function renderOps(body, boot, k) {
   later(() => {
     if (hasProduction) {
       const sets = [
-        { label: t('kpi.series.produced'), data: m.map((x) => x.produced), backgroundColor: '#0f766e' },
-        m.some((x) => x.received > 0) && { label: t('kpi.series.received'), data: m.map((x) => x.received), backgroundColor: '#6366f1' },
-        { label: t('kpi.series.sold'), data: m.map((x) => x.units), backgroundColor: '#e8734a' }
+        { label: t('kpi.series.produced'), data: m.map((x) => x.produced), backgroundColor: COLOR.green },
+        m.some((x) => x.received > 0) && { label: t('kpi.series.received'), data: m.map((x) => x.received), backgroundColor: COLOR.brown },
+        { label: t('kpi.series.sold'), data: m.map((x) => x.units), backgroundColor: COLOR.papaya }
       ].filter(Boolean);
       drawChart(document.getElementById('chart-production'), {
         type: 'bar', data: { labels, datasets: sets },
@@ -527,8 +526,8 @@ function renderOps(body, boot, k) {
     }
     if (lossCard && hasTrend) {
       const sets = [
-        hasDamage && lineSet(t('kpi.series.damageRate'), m.map((x) => (x.units > 0 ? Math.round((x.damaged / x.units) * 1000) / 10 : null)), '#b42318'),
-        hasSamples && lineSet(t('kpi.series.sampleRate'), m.map((x) => (x.units > 0 ? Math.round((x.samples / x.units) * 1000) / 10 : null)), '#6366f1')
+        hasDamage && lineSet(t('kpi.series.damageRate'), m.map((x) => (x.units > 0 ? Math.round((x.damaged / x.units) * 1000) / 10 : null)), COLOR.danger),
+        hasSamples && lineSet(t('kpi.series.sampleRate'), m.map((x) => (x.units > 0 ? Math.round((x.samples / x.units) * 1000) / 10 : null)), COLOR.brown)
       ].filter(Boolean);
       if (sets.length) {
         drawChart(document.getElementById('chart-loss'), {
@@ -539,8 +538,8 @@ function renderOps(body, boot, k) {
     if (countCard && hasCountHistory && hasTrend) {
       drawChart(document.getElementById('chart-counts'), {
         data: { labels, datasets: [
-          { type: 'bar', label: t('kpi.series.shrink'), data: m.map((x) => (x.counts.lines ? x.counts.short_value : null)), backgroundColor: '#fca5a5', yAxisID: 'y1' },
-          lineSet(t('kpi.series.accuracy'), m.map((x) => { const a = accuracyOf(x); return a === null ? null : Math.round(a * 1000) / 10; }), '#0f766e', { yAxisID: 'y' })
+          { type: 'bar', label: t('kpi.series.shrink'), data: m.map((x) => (x.counts.lines ? x.counts.short_value : null)), backgroundColor: COLOR.papayaTint, yAxisID: 'y1' },
+          lineSet(t('kpi.series.accuracy'), m.map((x) => { const a = accuracyOf(x); return a === null ? null : Math.round(a * 1000) / 10; }), COLOR.green, { yAxisID: 'y' })
         ] },
         options: baseOptions({ scales: { y: { min: 0, max: 100, position: 'left', ticks: percentTicks }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false } } } })
       });

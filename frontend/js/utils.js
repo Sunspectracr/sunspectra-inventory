@@ -250,12 +250,20 @@ export function optionsHtml(options, selected, placeholder) {
 
 /** Keeps a chart reference per canvas so re-rendering a page doesn't stack charts. */
 const charts = new Map();
+let themed = false;
 export function drawChart(canvas, config) {
   // The page may have changed (another tab opened) between asking for a chart and drawing it.
   if (!canvas || !canvas.isConnected) return null;
   if (!window.Chart) {
     canvas.replaceWith(Object.assign(document.createElement('p'), { className: 'muted', textContent: t('common.noCharts') }));
     return null;
+  }
+  if (!themed) {
+    // Warm, readable chart text and gridlines to match the page.
+    window.Chart.defaults.color = '#5e5a47';
+    window.Chart.defaults.borderColor = 'rgba(94, 90, 71, .18)';
+    window.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    themed = true;
   }
   charts.get(canvas.id)?.destroy();
   const chart = new window.Chart(canvas, config);
