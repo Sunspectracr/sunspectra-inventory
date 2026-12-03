@@ -6,7 +6,7 @@ Inventory web app for SunSpectra (reef-safe sunscreen and skincare, Costa Rica).
 - Database: one Google Sheet, one tab per table (`backend/Setup.gs` creates them).
 - API: Google Apps Script web app (`backend/*.gs`), single POST endpoint `{key, user, action, payload}` -> `{ok, data, error}`.
 - Frontend: static HTML/CSS/vanilla JS ES modules in `frontend/`, Chart.js from CDN, no build step.
-- Hosting: Cloudflare Pages from GitHub repo `siddartmaddi/sunspectra-inventory` (branch `main`).
+- Hosting: Netlify site https://sunspectra-inventory.netlify.app (client's account), deploys every push to `main` of GitHub repo `Sunspectracr/sunspectra-inventory` (client's; Siddart is a collaborator). Publish directory `frontend`, no build command (`netlify.toml`).
 
 ## Decisions
 - Repo root is this folder (spec calls it `sunspectra-inventory/`).
@@ -42,8 +42,11 @@ Done:
 - README (non-developer setup: Sheet, pasting .gs files, ACCESS_KEY, deploy, triggers, config.js, Cloudflare Pages; troubleshooting; future ideas). `frontend/_headers` sets Cache-Control: no-cache.
 
 - Phase 5 (2026-11-27): dashboard KPIs (see Decisions). Stock tab: stock on hand, days of cover, stock-out risk (+ estimated lost sales per day), reorder point / safety stock, overstock, slow movers, inventory value, needs-attention table, stock by category, month-end trend charts. Sales tab: units sold (by channel / category / product, by month), estimated revenue and gross margin, top / bottom sellers, kit vs single mix, revenue share by channel, customer concentration, average B2B order size. Production & quality tab: units produced, production vs sales, damage rate, sample rate, count accuracy, shrinkage. `tests/kpis.test.js` checks the numbers against hand-worked values.
-- Handover in progress (2026-12-03): the client made her own copy of the Sheet and deployed it; `frontend/config.js` now points at HER web app (`AKfycbzEFANI...`). Siddart's old script, its deployment and trigger, and his Netlify site are still running and have not been touched yet (HANDOFF.md steps 52-55 still to do). Backend changes from now on must be published from the client's Google account (clasp on this Mac is still logged in as Siddart and `.clasp.json` still points at his script, so `clasp push` would NOT update the live backend).
-- Deployed (2026-10-28) on Siddart's Google account at first: Sheet + bound script created with clasp (`.clasp.json` is gitignored), web app URL in `frontend/config.js`. Site on Netlify: https://dainty-crepe-a910be.netlify.app/ (Cloudflare dashboard wouldn't load for Siddart).
+- Handover (2026-12-03), now owned by the client:
+  - Google: her own copy of the Sheet with its bound script and her own `ACCESS_KEY`; `frontend/config.js` points at her web app (`AKfycbzEFANI...`). Backend changes must be published from HER Google account: clasp on this Mac is still logged in as Siddart and `.clasp.json` still points at his old script, so `clasp push` does NOT update the live backend.
+  - GitHub: repo transferred to `Sunspectracr/sunspectra-inventory`; the Mac's `origin` points there; Siddart pushes as a collaborator.
+  - Netlify: her site https://sunspectra-inventory.netlify.app deploys from her repo.
+  - Being retired: Siddart's old script, deployment and trigger, and his Netlify site dainty-crepe-a910be.netlify.app (HANDOFF.md steps 52-55). Don't send people to the old site.
 
 Next:
 - Siddart: turn off Netlify visitor protection, set App address + alert email in Settings, run installTriggers.
