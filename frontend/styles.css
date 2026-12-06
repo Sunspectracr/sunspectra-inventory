@@ -241,3 +241,10 @@ details.how li { margin: .3rem 0; }
 .dash-grid { display: grid; gap: 1rem; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); margin-top: 1rem; }
 .dash-grid.trio { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin: 0 0 1rem; }
 .dash-grid > .card + .card { margin-top: 0; }
+
+/* ---------- Settings: alert recipients ---------- */
+.email-list { list-style: none; padding: 0; margin: .25rem 0 1rem; display: grid; gap: .5rem; }
+.email-list li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .5rem .75rem; background: var(--surface-2); border-radius: 10px; }
+.email-list .email { overflow-wrap: anywhere; font-weight: 600; }
+.inline-form { display: flex; gap: .5rem; align-items: flex-end; flex-wrap: wrap; }
+.inline-form button { min-height: 40px; }

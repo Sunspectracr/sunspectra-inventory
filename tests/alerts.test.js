@@ -74,3 +74,17 @@ test('installTriggers never creates duplicates', () => {
   assert.equal(b.__triggers.length, 1);
   assert.equal(b.__triggers[0].hour, 7);
 });
+
+test('several alert addresses are saved comma-separated, all get the email, and the list can be emptied', () => {
+  const b = backendAt(DAY1);
+  const api = (settings) => callApi(b, { key: 'dev-key', user: 'T', action: 'updateSettings', payload: { settings } });
+
+  assert.equal(api({ alert_email: 'owner@example.com, manager@example.com' }).data.settings.alert_email, 'owner@example.com, manager@example.com');
+  assert.equal(b.dailyAlertJob().sent, true);
+  assert.equal(b.__sentEmails[0].to, 'owner@example.com, manager@example.com', 'one email addressed to everyone on the list');
+
+  assert.equal(api({ alert_email: 'manager@example.com' }).data.settings.alert_email, 'manager@example.com', 'removing one keeps the other');
+  assert.equal(api({ alert_email: 'not-an-email, manager@example.com' }).ok, false);
+  assert.equal(api({ alert_email: '' }).data.settings.alert_email, '');
+  assert.equal(b.dailyAlertJob().reason, 'no alert_email', 'an empty list switches the daily email off');
+});

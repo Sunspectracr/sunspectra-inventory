@@ -32,6 +32,8 @@ Inventory web app for SunSpectra (reef-safe sunscreen and skincare, Costa Rica).
 
 - Theme (2026-12-01): papaya palette for the company's sustainability mission: leaf green header/buttons/links, ripe papaya orange accents (tile tops, tab underline, header edge, charts), warm cream/sand backgrounds, seed-brown text, a papaya logo (`frontend/js/theme.js` `logoSvg`, also the favicon). Page colors are CSS variables at the top of `styles.css`; chart colors are in `frontend/js/theme.js` (never hard-code hex colors in other files). Text/background pairs were checked for >= 4.5:1 contrast (orange text uses the darker `--accent-dark`); status colors stay semantic (red out, orange reorder, gold low, green ok) and always carry a text label.
 
+- Settings page (2026-12-06): the `alert_email` setting is still ONE comma-separated value (`a@x.com, b@y.com`), but the page shows it as a list with Add and Remove (`frontend/js/settings.js`). Each add/remove re-reads the list from the server first (so two people don't overwrite each other) and saves immediately; removing the last address asks for confirmation and switches the daily email off. The other settings are grouped (alert timing and links, company, forecast and stock rules) and saved with the Save button, which no longer touches `alert_email`. Frontend only: no backend change needed (`updateSettings_` already validated comma lists).
+
 ## Status
 Done:
 - Phase 0: git, .gitignore, CLAUDE.md.
