@@ -1,15 +1,14 @@
-// settings.js: who gets the daily alert email (a list you can add to and remove from), the other
-// settings grouped by topic, and the supplier list.
-import { getBootstrap, write } from './api.js';
-import { t } from './i18n.js';
-import { esc, toast, withLoading, errorBox, openDialog, closeDialog, confirmDialog } from './utils.js';
+// settings.js: who gets the stock alert email (each person with their own time, time zone,
+// frequency and language), the other settings grouped by topic, and the supplier list.
+import { getBootstrap, write, call } from './api.js';
+import { t, getLang } from './i18n.js';
+import { esc, toast, withLoading, errorBox, openDialog, closeDialog, confirmDialog, optionsHtml, loadingHtml } from './utils.js';
 
 // The settings saved by the form's Save button, in sections: [section title key, hint key, fields].
-// Field: [setting key, label key, input type, hint key]. The alert emails are not here: they have their
-// own list with Add and Remove, which saves straight away.
+// Field: [setting key, label key, input type, hint key]. The alert list is separate (each person
+// is saved with their own button).
 const SECTIONS = [
   ['set.sectionAlerts', 'set.sectionAlertsHint', [
-    ['alert_hour', 'set.alertHour', 'number'],
     ['app_url', 'set.appUrl', 'url']
   ]],
   ['set.sectionCompany', null, [
@@ -24,18 +23,21 @@ const SECTIONS = [
 ];
 const FIELDS = SECTIONS.flatMap(([, , fields]) => fields);
 const SERVICE_LEVELS = [['0.9', '90%'], ['0.95', '95%'], ['0.98', '98%']];
-
 const EMAIL_RE = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
 
-/** "a@x.com, b@y.com" -> ["a@x.com", "b@y.com"] (no blanks, no repeats). The Sheet keeps them comma-separated. */
-export function parseEmails(value) {
-  const seen = new Set();
-  return String(value || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => {
-    const key = x.toLowerCase();
-    if (!x || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+// ---- choices for the alert list
+const HOURS = Array.from({ length: 24 }, (_, h) => [h, `${String(h).padStart(2, '0')}:00`]);
+const FALLBACK_ZONES = ['America/Costa_Rica', 'America/Mexico_City', 'America/Bogota', 'America/Lima', 'America/New_York',
+  'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Sao_Paulo', 'Europe/London', 'Europe/Madrid',
+  'Europe/Berlin', 'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney', 'UTC'];
+/** Every time zone the browser knows (falls back to a short list in older browsers). */
+function timeZones(current) {
+  let zones = FALLBACK_ZONES;
+  try { if (Intl.supportedValuesOf) zones = Intl.supportedValuesOf('timeZone'); } catch { /* keep the short list */ }
+  return [...new Set([current, ...zones].filter(Boolean))].sort();
+}
+function browserZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Costa_Rica'; } catch { return 'America/Costa_Rica'; }
 }
 
 export async function render(container) {
@@ -62,15 +64,13 @@ export async function render(container) {
     <div class="card" id="alert-card">
       <h2 style="margin-top:0">${esc(t('set.alertRecipients'))}</h2>
       <p class="muted small" style="margin-top:-.4rem">${esc(t('set.alertRecipientsHint'))}</p>
-      <div id="email-list"></div>
-      <form class="inline-form" id="email-form" novalidate>
-        <div class="field" style="flex:1;min-width:220px;margin:0">
-          <label for="new-email">${esc(t('set.addEmail'))}</label>
-          <input id="new-email" type="email" inputmode="email" autocomplete="off" placeholder="${esc(t('set.emailPlaceholder'))}">
-        </div>
-        <button type="submit" id="add-email">${esc(t('set.addEmailButton'))}</button>
+      <div id="recipients">${loadingHtml()}</div>
+      <h3>${esc(t('set.addPerson'))}</h3>
+      <form class="recipient new" id="add-recipient" novalidate>
+        ${recipientFields({ email: '', hour: 8, timezone: browserZone(), frequency: 'daily', weekday: 1, language: getLang() }, 'new')}
+        <div class="actions-row"><button type="submit">${esc(t('set.addAndSend'))}</button></div>
       </form>
-      <div id="email-error"></div>
+      <div id="recipient-error"></div>
     </div>
 
     <form class="card" id="settings-form" novalidate>
@@ -97,58 +97,7 @@ export async function render(container) {
       </table></div>
     </div>`;
 
-  // ---- alert recipients: each add or remove is saved straight away
-  const listEl = container.querySelector('#email-list');
-  const errorEl = container.querySelector('#email-error');
-  let emails = parseEmails(s.alert_email);
-
-  const drawEmails = () => {
-    listEl.innerHTML = emails.length
-      ? `<ul class="email-list">${emails.map((email, i) => `<li><span class="email">${esc(email)}</span>
-          <button type="button" class="danger small" data-remove="${i}" aria-label="${esc(t('set.removeEmail'))} ${esc(email)}">${esc(t('set.removeEmail'))}</button></li>`).join('')}</ul>`
-      : `<div class="msg warn">${esc(t('set.alertNone'))}</div>`;
-    listEl.querySelectorAll('[data-remove]').forEach((btn) => btn.addEventListener('click', () => removeEmail(emails[Number(btn.dataset.remove)], btn)));
-  };
-
-  /** Re-reads the list from the server first, so two people editing at once don't overwrite each other. */
-  const change = async (button, update, message) => {
-    await withLoading(button, async () => {
-      try {
-        const fresh = await getBootstrap(true);
-        const next = update(parseEmails(fresh.settings.alert_email));
-        if (!next) return;
-        await write('updateSettings', { settings: { alert_email: next.join(', ') } });
-        emails = next;
-        errorEl.innerHTML = '';
-        drawEmails();
-        toast(message);
-      } catch (err) {
-        errorEl.innerHTML = errorBox(err);
-      }
-    });
-  };
-
-  const removeEmail = async (email, button) => {
-    const last = emails.length === 1;
-    const ok = await confirmDialog(t('set.removeEmailTitle'),
-      `<p>${esc(t('set.removeEmailBody', { email }))}</p>${last ? `<p class="msg warn">${esc(t('set.removeLastBody'))}</p>` : ''}`, t('set.removeEmail'));
-    if (!ok) return;
-    await change(button, (current) => current.filter((x) => x.toLowerCase() !== email.toLowerCase()), t('set.emailRemoved', { email }));
-  };
-
-  container.querySelector('#email-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const field = container.querySelector('#new-email');
-    const email = field.value.trim();
-    if (!EMAIL_RE.test(email)) { errorEl.innerHTML = errorBox({ message: t('set.emailBad') }); return; }
-    if (emails.some((x) => x.toLowerCase() === email.toLowerCase())) { errorEl.innerHTML = errorBox({ message: t('set.emailDuplicate', { email }) }); return; }
-    change(container.querySelector('#add-email'), (current) => {
-      if (current.some((x) => x.toLowerCase() === email.toLowerCase())) { errorEl.innerHTML = errorBox({ message: t('set.emailDuplicate', { email }) }); return null; }
-      field.value = '';
-      return [...current, email];
-    }, t('set.emailAdded', { email }));
-  });
-  drawEmails();
+  setupRecipients(container);
 
   // ---- the other settings: saved together with the Save button
   const form = container.querySelector('#settings-form');
@@ -171,6 +120,135 @@ export async function render(container) {
   container.querySelector('#add-supplier').addEventListener('click', () => openSupplierForm(null, reload));
   container.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () =>
     openSupplierForm(boot.suppliers.find((x) => x.supplier_id === b.dataset.edit), reload)));
+}
+
+// ================================================================ the alert list
+
+/** The inputs for one person (used for each saved person and for "Add a person"). */
+function recipientFields(r, id) {
+  const field = (name, label, control) => `<div class="field"><label for="${id}-${name}">${esc(t(label))}</label>${control}</div>`;
+  const days = [1, 2, 3, 4, 5, 6, 7].map((d) => [d, t('set.day.' + d)]);
+  return `<div class="recipient-grid">
+    ${field('email', 'set.col.email', `<input id="${id}-email" name="email" type="email" inputmode="email" autocomplete="off" value="${esc(r.email)}" placeholder="${esc(t('set.emailPlaceholder'))}">`)}
+    ${field('hour', 'set.col.time', `<select id="${id}-hour" name="hour">${optionsHtml(HOURS, r.hour)}</select>`)}
+    ${field('timezone', 'set.col.timezone', `<select id="${id}-timezone" name="timezone">${optionsHtml(timeZones(r.timezone).map((z) => [z, z.replace(/_/g, ' ')]), r.timezone)}</select>`)}
+    ${field('frequency', 'set.col.frequency', `<select id="${id}-frequency" name="frequency">${optionsHtml(['daily', 'weekdays', 'weekly'].map((f) => [f, t('set.freq.' + f)]), r.frequency)}</select>`)}
+    <div class="field weekday-field${r.frequency === 'weekly' ? '' : ' hidden'}"><label for="${id}-weekday">${esc(t('set.col.weekday'))}</label>
+      <select id="${id}-weekday" name="weekday">${optionsHtml(days, r.weekday)}</select></div>
+    ${field('language', 'set.col.language', `<select id="${id}-language" name="language">${optionsHtml([['en', t('set.lang.en')], ['es', t('set.lang.es')]], r.language)}</select>`)}
+  </div>`;
+}
+
+/** Reads a person's inputs from their form. */
+function readRecipient(form) {
+  const v = (name) => form.elements[name].value;
+  return {
+    email: v('email').trim(), hour: Number(v('hour')), timezone: v('timezone'),
+    frequency: v('frequency'), weekday: Number(v('weekday')), language: v('language')
+  };
+}
+
+/** Shows the Day box only for "once a week". */
+function wireFrequency(form) {
+  const freq = form.elements.frequency;
+  freq.addEventListener('change', () => form.querySelector('.weekday-field').classList.toggle('hidden', freq.value !== 'weekly'));
+}
+
+function setupRecipients(container) {
+  const listEl = container.querySelector('#recipients');
+  const errorEl = container.querySelector('#recipient-error');
+  let people = [];
+
+  const showSaved = (res) => {
+    if (res.email_sent) toast(t('set.recipientSaved', { email: res.recipient.email }));
+    else toast(t('set.recipientSavedNoEmail', { reason: res.email_error || '?' }), 'error');
+  };
+
+  const draw = () => {
+    if (!people.length) { listEl.innerHTML = `<div class="msg warn">${esc(t('set.alertNone'))}</div>`; return; }
+    listEl.innerHTML = people.map((r) => `
+      <form class="recipient" data-id="${esc(r.recipient_id)}" novalidate>
+        ${recipientFields(r, 'r-' + r.recipient_id)}
+        <div class="actions-row">
+          <button type="submit">${esc(t('set.saveAndSend'))}</button>
+          <button type="button" class="danger" data-remove>${esc(t('set.removeEmail'))}</button>
+          <span class="muted small">${esc(r.added_by === 'old alert list' ? t('set.fromOldList') : t('set.addedBy', { name: r.added_by || '?' }))}</span>
+        </div>
+      </form>`).join('');
+
+    listEl.querySelectorAll('form.recipient').forEach((form) => {
+      const person = people.find((p) => p.recipient_id === form.dataset.id);
+      wireFrequency(form);
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const data = { ...readRecipient(form), recipient_id: person.recipient_id };
+        if (!EMAIL_RE.test(data.email)) { errorEl.innerHTML = errorBox({ message: t('set.emailBad') }); return; }
+        withLoading(form.querySelector('[type=submit]'), async () => {
+          try {
+            const res = await write('saveRecipient', { recipient: data });
+            errorEl.innerHTML = '';
+            showSaved(res);
+            await load();
+          } catch (err) {
+            errorEl.innerHTML = errorBox(err);
+          }
+        });
+      });
+      form.querySelector('[data-remove]').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        const last = people.length === 1;
+        const ok = await confirmDialog(t('set.removeEmailTitle'),
+          `<p>${esc(t('set.removeEmailBody', { email: person.email }))}</p>${last ? `<p class="msg warn">${esc(t('set.removeLastBody'))}</p>` : ''}`,
+          t('set.removeEmail'));
+        if (!ok) return;
+        await withLoading(button, async () => {
+          try {
+            await write('removeRecipient', { recipient_id: person.recipient_id });
+            errorEl.innerHTML = '';
+            toast(t('set.emailRemoved', { email: person.email }));
+            await load();
+          } catch (err) {
+            errorEl.innerHTML = errorBox(err);
+          }
+        });
+      });
+    });
+  };
+
+  const load = async () => {
+    try {
+      const data = await call('listRecipients');
+      people = data.recipients;
+      draw();
+    } catch (err) {
+      listEl.innerHTML = errorBox(err);
+    }
+  };
+
+  const addForm = container.querySelector('#add-recipient');
+  wireFrequency(addForm);
+  addForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = readRecipient(addForm);
+    if (!EMAIL_RE.test(data.email)) { errorEl.innerHTML = errorBox({ message: t('set.emailBad') }); return; }
+    if (people.some((p) => p.email.toLowerCase() === data.email.toLowerCase())) {
+      errorEl.innerHTML = errorBox({ message: t('set.emailDuplicate', { email: data.email }) });
+      return;
+    }
+    withLoading(addForm.querySelector('[type=submit]'), async () => {
+      try {
+        const res = await write('saveRecipient', { recipient: data });
+        errorEl.innerHTML = '';
+        addForm.elements.email.value = '';
+        showSaved(res);
+        await load();
+      } catch (err) {
+        errorEl.innerHTML = errorBox(err);
+      }
+    });
+  });
+
+  load();
 }
 
 function openSupplierForm(supplier, onSaved) {

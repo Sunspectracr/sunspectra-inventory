@@ -12,6 +12,7 @@ var FREQUENCIES = ['daily', 'weekdays', 'weekly'];
 var ALERT_LANGUAGES = ['en', 'es'];
 var DEFAULT_ALERT_TZ = 'America/Costa_Rica';
 var EMAIL_PATTERN = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
+var MOVED_FROM_OLD_LIST = 'old alert list';   // added_by of people moved from the old Settings list
 
 /** Settings page: the list (and makes sure the hourly check exists). */
 function listRecipients_() {
@@ -116,7 +117,7 @@ function migrateAlertEmails_() {
     known[email.toLowerCase()] = true;
     add.push({
       recipient_id: newId_('R', i), email: email, hour: hour, timezone: DEFAULT_ALERT_TZ, frequency: 'daily',
-      weekday: 1, language: 'en', active: true, added_by: 'Moved from the old alert list',
+      weekday: 1, language: 'en', active: true, added_by: MOVED_FROM_OLD_LIST,
       created_at: now, updated_at: now, last_sent: ''
     });
   });
