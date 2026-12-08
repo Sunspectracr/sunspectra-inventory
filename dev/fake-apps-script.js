@@ -135,10 +135,10 @@ function loadBackend({ saved, accessKey = 'dev-key', now } = {}) {
       getRemainingDailyQuota: () => 100
     },
     ScriptApp: {
-      getProjectTriggers: () => triggers,
+      getProjectTriggers: () => triggers.slice(), // a copy, like Apps Script
       newTrigger: (fnName) => {
         const t = { fnName, getHandlerFunction: () => fnName };
-        const builder = { timeBased: () => builder, everyDays: () => builder, everyHours: (n) => { t.everyHours = n; return builder; }, atHour: (h) => { t.hour = h; return builder; },
+        const builder = { timeBased: () => builder, everyDays: () => builder, everyHours: (n) => { t.everyHours = n; return builder; }, everyMinutes: (n) => { t.everyMinutes = n; return builder; }, atHour: (h) => { t.hour = h; return builder; },
           inTimezone: () => builder, create: () => { triggers.push(t); return t; } };
         return builder;
       },

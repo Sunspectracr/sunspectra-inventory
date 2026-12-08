@@ -143,13 +143,14 @@ Then open **Site configuration → Access & security → Visitor access** and ma
 ### Step 9: Turn on the stock alert emails
 
 1. In the app, open **Settings** → **Who gets the stock alert email**. For each person, enter their
-   **email**, **time**, **time zone**, **how often** (every day, weekdays, or once a week on a chosen
+   **email**, **time** (hours and minutes), **time zone**, **how often** (every day, weekdays, or once a week on a chosen
    day) and **email language**, then click **Add and send first email**. They get an email straight
    away, so you know it works.
 2. Further down, set **App address** (your website address, used for the button in the emails) and
    click **Save**.
 
-That's all: the app sets up its own hourly check the first time the list is used. The email is sent
+That's all: the app sets up its own check (every 5 minutes) the first time the list is used, so each
+email arrives within about 5 minutes of the chosen time. The email is sent
 only when there is something to report: products out of stock, to reorder now, or running low. The
 same product is repeated to the same person at most every 3 days, unless its situation gets worse.
 
@@ -225,7 +226,7 @@ case-sensitive.
 
 **An alert email doesn't arrive**
 → Check: the person is on the list in Settings with the right time zone; the spam folder; Apps
-Script → **Triggers** (clock icon) shows one `hourlyAlertJob`; Apps Script → **Executions** shows
+Script → **Triggers** (clock icon) shows one `alertCheckJob`; Apps Script → **Executions** shows
 each run and any error. Remember: no email is sent on days with nothing new for that person.
 
 **"Someone else is saving right now"**

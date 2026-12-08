@@ -22,7 +22,7 @@ function listRecipients_() {
 
 /**
  * Adds a person or saves changes to one, then emails them straight away.
- * payload: { recipient: { recipient_id?, email, hour, timezone, frequency, weekday, language } }
+ * payload: { recipient: { recipient_id?, email, hour, minute, timezone, frequency, weekday, language } }
  */
 function saveRecipient_(payload, ctx) {
   var input = payload.recipient || {};
@@ -47,7 +47,7 @@ function saveRecipient_(payload, ctx) {
   var mail = sendNowTo_(row);
   // They just got an email: if their time has already passed today, that counts as today's.
   var local = localParts_(new Date(), row.timezone);
-  if (mail.sent && isScheduledDay_(row, local.weekday) && local.hour >= row.hour) row.last_sent = local.date;
+  if (mail.sent && isScheduledDay_(row, local.weekday) && local.minutes >= chosenMinutes_(row)) row.last_sent = local.date;
 
   if (isNew) appendRows_('AlertRecipients', [row]);
   else updateRow_('AlertRecipients', row);
@@ -75,7 +75,9 @@ function cleanRecipient_(r) {
   var email = String(r.email || '').trim();
   if (!EMAIL_PATTERN.test(email)) errors.push('That email address does not look right.');
   var hour = Number(r.hour);
-  if (!(hour >= 0 && hour <= 23) || Math.floor(hour) !== hour) errors.push('Choose a time between 00:00 and 23:00.');
+  var minute = r.minute === undefined || r.minute === '' || r.minute === null ? 0 : Number(r.minute);
+  if (!(hour >= 0 && hour <= 23) || Math.floor(hour) !== hour ||
+      !(minute >= 0 && minute <= 59) || Math.floor(minute) !== minute) errors.push('Choose a time between 00:00 and 23:59.');
   var timezone = String(r.timezone || DEFAULT_ALERT_TZ).trim();
   if (!isValidTimeZone_(timezone)) errors.push('Choose a time zone from the list.');
   var frequency = FREQUENCIES.indexOf(r.frequency) === -1 ? 'daily' : r.frequency;
@@ -83,7 +85,7 @@ function cleanRecipient_(r) {
   if (frequency === 'weekly' && !(weekday >= 1 && weekday <= 7)) errors.push('Choose the day of the week.');
   var language = ALERT_LANGUAGES.indexOf(r.language) === -1 ? 'en' : r.language;
   if (errors.length) throw userError_(errors.join(' '), { fields: errors });
-  return { email: email, hour: hour, timezone: timezone, frequency: frequency, weekday: weekday, language: language };
+  return { email: email, hour: hour, minute: minute, timezone: timezone, frequency: frequency, weekday: weekday, language: language };
 }
 
 /** "Europe/Madrid", "America/Costa_Rica", "UTC"... and Google must be able to use it. */
@@ -116,7 +118,7 @@ function migrateAlertEmails_() {
     if (known[email.toLowerCase()]) return;
     known[email.toLowerCase()] = true;
     add.push({
-      recipient_id: newId_('R', i), email: email, hour: hour, timezone: DEFAULT_ALERT_TZ, frequency: 'daily',
+      recipient_id: newId_('R', i), email: email, hour: hour, minute: 0, timezone: DEFAULT_ALERT_TZ, frequency: 'daily',
       weekday: 1, language: 'en', active: true, added_by: MOVED_FROM_OLD_LIST,
       created_at: now, updated_at: now, last_sent: ''
     });
@@ -131,19 +133,19 @@ function migrateAlertEmails_() {
 }
 
 /**
- * Makes sure an hourly trigger runs hourlyAlertJob, and removes the old daily one.
- * Triggers belong to the Google account the app runs as, so this only sees and changes that
+ * Makes sure a trigger runs alertCheckJob every 5 minutes, and removes the older hourly and daily
+ * ones. Triggers belong to the Google account the app runs as, so this only sees and changes that
  * account's triggers. Returns 'ok', or the error text (the list still works without it).
  */
 function ensureAlertTrigger_() {
   try {
-    var hasHourly = false;
+    var hasCheck = false;
     ScriptApp.getProjectTriggers().forEach(function (trigger) {
       var fn = trigger.getHandlerFunction();
-      if (fn === 'dailyAlertJob') ScriptApp.deleteTrigger(trigger);
-      if (fn === 'hourlyAlertJob') hasHourly = true;
+      if (fn === 'dailyAlertJob' || fn === 'hourlyAlertJob') ScriptApp.deleteTrigger(trigger);
+      if (fn === 'alertCheckJob') hasCheck = true;
     });
-    if (!hasHourly) ScriptApp.newTrigger('hourlyAlertJob').timeBased().everyHours(1).create();
+    if (!hasCheck) ScriptApp.newTrigger('alertCheckJob').timeBased().everyMinutes(5).create();
     return 'ok';
   } catch (err) {
     return 'error: ' + (err && err.message ? err.message : err);

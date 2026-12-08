@@ -26,7 +26,7 @@ const SERVICE_LEVELS = [['0.9', '90%'], ['0.95', '95%'], ['0.98', '98%']];
 const EMAIL_RE = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
 
 // ---- choices for the alert list
-const HOURS = Array.from({ length: 24 }, (_, h) => [h, `${String(h).padStart(2, '0')}:00`]);
+const pad2 = (n) => String(Number(n) || 0).padStart(2, '0');
 const FALLBACK_ZONES = ['America/Costa_Rica', 'America/Mexico_City', 'America/Bogota', 'America/Lima', 'America/New_York',
   'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Sao_Paulo', 'Europe/London', 'Europe/Madrid',
   'Europe/Berlin', 'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney', 'UTC'];
@@ -67,7 +67,7 @@ export async function render(container) {
       <div id="recipients">${loadingHtml()}</div>
       <h3>${esc(t('set.addPerson'))}</h3>
       <form class="recipient new" id="add-recipient" novalidate>
-        ${recipientFields({ email: '', hour: 8, timezone: browserZone(), frequency: 'daily', weekday: 1, language: getLang() }, 'new')}
+        ${recipientFields({ email: '', hour: 8, minute: 0, timezone: browserZone(), frequency: 'daily', weekday: 1, language: getLang() }, 'new')}
         <div class="actions-row"><button type="submit">${esc(t('set.addAndSend'))}</button></div>
       </form>
       <div id="recipient-error"></div>
@@ -130,7 +130,9 @@ function recipientFields(r, id) {
   const days = [1, 2, 3, 4, 5, 6, 7].map((d) => [d, t('set.day.' + d)]);
   return `<div class="recipient-grid">
     ${field('email', 'set.col.email', `<input id="${id}-email" name="email" type="email" inputmode="email" autocomplete="off" value="${esc(r.email)}" placeholder="${esc(t('set.emailPlaceholder'))}">`)}
-    ${field('hour', 'set.col.time', `<select id="${id}-hour" name="hour">${optionsHtml(HOURS, r.hour)}</select>`)}
+    <div class="field"><label for="${id}-time">${esc(t('set.col.time'))}</label>
+      <input id="${id}-time" name="time" type="time" step="300" required value="${pad2(r.hour)}:${pad2(r.minute)}">
+      <div class="hint">${esc(t('set.timeHint'))}</div></div>
     ${field('timezone', 'set.col.timezone', `<select id="${id}-timezone" name="timezone">${optionsHtml(timeZones(r.timezone).map((z) => [z, z.replace(/_/g, ' ')]), r.timezone)}</select>`)}
     ${field('frequency', 'set.col.frequency', `<select id="${id}-frequency" name="frequency">${optionsHtml(['daily', 'weekdays', 'weekly'].map((f) => [f, t('set.freq.' + f)]), r.frequency)}</select>`)}
     <div class="field weekday-field${r.frequency === 'weekly' ? '' : ' hidden'}"><label for="${id}-weekday">${esc(t('set.col.weekday'))}</label>
@@ -142,8 +144,9 @@ function recipientFields(r, id) {
 /** Reads a person's inputs from their form. */
 function readRecipient(form) {
   const v = (name) => form.elements[name].value;
+  const [hour, minute] = (v('time') || '').split(':').map(Number);
   return {
-    email: v('email').trim(), hour: Number(v('hour')), timezone: v('timezone'),
+    email: v('email').trim(), hour, minute, timezone: v('timezone'),
     frequency: v('frequency'), weekday: Number(v('weekday')), language: v('language')
   };
 }
@@ -183,6 +186,7 @@ function setupRecipients(container) {
         e.preventDefault();
         const data = { ...readRecipient(form), recipient_id: person.recipient_id };
         if (!EMAIL_RE.test(data.email)) { errorEl.innerHTML = errorBox({ message: t('set.emailBad') }); return; }
+        if (!Number.isInteger(data.hour) || !Number.isInteger(data.minute)) { errorEl.innerHTML = errorBox({ message: t('set.timeBad') }); return; }
         withLoading(form.querySelector('[type=submit]'), async () => {
           try {
             const res = await write('saveRecipient', { recipient: data });
@@ -231,6 +235,7 @@ function setupRecipients(container) {
     e.preventDefault();
     const data = readRecipient(addForm);
     if (!EMAIL_RE.test(data.email)) { errorEl.innerHTML = errorBox({ message: t('set.emailBad') }); return; }
+    if (!Number.isInteger(data.hour) || !Number.isInteger(data.minute)) { errorEl.innerHTML = errorBox({ message: t('set.timeBad') }); return; }
     if (people.some((p) => p.email.toLowerCase() === data.email.toLowerCase())) {
       errorEl.innerHTML = errorBox({ message: t('set.emailDuplicate', { email: data.email }) });
       return;

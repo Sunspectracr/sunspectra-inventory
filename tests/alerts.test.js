@@ -12,7 +12,7 @@ function backendAt(now, saved) {
   return b;
 }
 const api = (b, action, payload) => callApi(b, { key: 'dev-key', user: 'Siddart', action, payload });
-const person = (extra = {}) => ({ email: 'owner@example.com', hour: 7, timezone: 'America/Costa_Rica', frequency: 'daily', weekday: 1, language: 'en', ...extra });
+const person = (extra = {}) => ({ email: 'owner@example.com', hour: 7, minute: 0, timezone: 'America/Costa_Rica', frequency: 'daily', weekday: 1, language: 'en', ...extra });
 
 /** Puts someone on the list directly (no "welcome" email), like the move from the old list does. */
 function addRow(b, extra = {}) {
@@ -36,12 +36,28 @@ test('the old single alert list moves to the new list once, and the old setting 
   assert.equal(api(b, 'listRecipients').data.recipients.length, 2, 'not moved twice');
 });
 
-test('the app creates its own hourly check and removes the old daily one, without duplicates', () => {
+test('the app creates its own 5-minute check and removes the old daily and hourly ones, without duplicates', () => {
   const b = backendAt('2026-10-28T13:00:00Z');
-  b.__triggers.push({ getHandlerFunction: () => 'dailyAlertJob' });
+  b.__triggers.push({ getHandlerFunction: () => 'dailyAlertJob' }, { getHandlerFunction: () => 'hourlyAlertJob' });
   assert.equal(api(b, 'listRecipients').data.trigger, 'ok');
   api(b, 'listRecipients');
-  assert.deepEqual(b.__triggers.map((t) => [t.getHandlerFunction(), t.everyHours]), [['hourlyAlertJob', 1]]);
+  assert.deepEqual(b.__triggers.map((t) => [t.getHandlerFunction(), t.everyMinutes]), [['alertCheckJob', 5]]);
+});
+
+test('an old hourly trigger switches itself over to the 5-minute check', () => {
+  const b = backendAt('2026-10-28T13:00:00Z');
+  b.__triggers.push({ getHandlerFunction: () => 'hourlyAlertJob' });
+  b.hourlyAlertJob();
+  assert.deepEqual(b.__triggers.map((t) => t.getHandlerFunction()), ['alertCheckJob']);
+});
+
+test('minutes count: someone at 07:30 is not due at 07:20 but is at 07:35', () => {
+  const early = backendAt('2026-10-28T13:20:00Z');   // 07:20 in Costa Rica
+  addRow(early, { hour: 7, minute: 30 });
+  assert.equal(early.alertCheckJob().due, 0);
+  const onTime = backendAt('2026-10-28T13:35:00Z', early.__dump());
+  assert.equal(onTime.alertCheckJob().sent, 1);
+  assert.match(onTime.__sentEmails[0].body, /every day at 07:30 \(America\/Costa_Rica\)/);
 });
 
 test('saving a person emails them straight away, in their language, and records who added them', () => {
@@ -63,41 +79,41 @@ test('saving a person emails them straight away, in their language, and records 
 test('with nothing to report, saving sends a short "you are set up" email', () => {
   const b = loadBackend({ now: '2026-10-28T13:00:00Z' });
   b.setup();
-  const res = api(b, 'saveRecipient', { recipient: person({ frequency: 'weekly', weekday: 5, hour: 16 }) });
+  const res = api(b, 'saveRecipient', { recipient: person({ frequency: 'weekly', weekday: 5, hour: 16, minute: 45 }) });
   assert.equal(res.data.email_sent, true);
   assert.equal(res.data.items, 0);
   assert.match(b.__sentEmails[0].subject, /stock alerts are set up/);
-  assert.match(b.__sentEmails[0].body, /every Friday at 16:00 \(America\/Costa_Rica\)/);
+  assert.match(b.__sentEmails[0].body, /every Friday at 16:45 \(America\/Costa_Rica\)/);
 });
 
 test('saving after the person\'s time on one of their days counts as today\'s email', () => {
   const b = backendAt('2026-10-28T21:00:00Z');   // 15:00 in Costa Rica
   const res = api(b, 'saveRecipient', { recipient: person({ hour: 7 }) });
   assert.equal(res.data.recipient.last_sent, '2026-10-28');
-  assert.equal(b.hourlyAlertJob().due, 0);
+  assert.equal(b.alertCheckJob().due, 0);
   assert.equal(b.__sentEmails.length, 1, 'only the email from saving');
 });
 
 test('the hourly check emails a person once a day at their hour, then follows the 3-day rule', () => {
   const early = backendAt('2026-10-28T12:30:00Z');   // 06:30 in Costa Rica
   addRow(early, { hour: 7 });
-  assert.equal(early.hourlyAlertJob().due, 0, 'not 7:00 yet');
+  assert.equal(early.alertCheckJob().due, 0, 'not 7:00 yet');
 
   const onTime = backendAt('2026-10-28T13:10:00Z', early.__dump());
-  assert.deepEqual(JSON.parse(JSON.stringify(onTime.hourlyAlertJob())), { checked: 1, due: 1, sent: 1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(onTime.alertCheckJob())), { checked: 1, due: 1, sent: 1 });
   assert.deepEqual(sentTo(onTime), ['owner@example.com']);
   assert.match(onTime.__sentEmails[0].subject, /^SunSpectra stock alert: /);
 
   const laterSameDay = backendAt('2026-10-28T15:10:00Z', onTime.__dump());
-  assert.equal(laterSameDay.hourlyAlertJob().due, 0, 'already had today\'s email');
+  assert.equal(laterSameDay.alertCheckJob().due, 0, 'already had today\'s email');
 
   const nextDay = backendAt('2026-10-29T13:10:00Z', laterSameDay.__dump());
-  const r = nextDay.hourlyAlertJob();
+  const r = nextDay.alertCheckJob();
   assert.equal(r.due, 1);
   assert.equal(r.sent, 0, 'same products within 3 days: nothing new, no email');
 
   const threeDaysLater = backendAt('2026-10-31T13:10:00Z', nextDay.__dump());
-  assert.equal(threeDaysLater.hourlyAlertJob().sent, 1, 'repeated after 3 days');
+  assert.equal(threeDaysLater.alertCheckJob().sent, 1, 'repeated after 3 days');
 
   const log = threeDaysLater.__dump().AlertLog;
   assert.equal(log[0][5], 'recipient', 'the AlertLog tab got its new column by itself');
@@ -107,14 +123,14 @@ test('the hourly check emails a person once a day at their hour, then follows th
 test('if a run is missed, the next hourly run still sends the day\'s email', () => {
   const b = backendAt('2026-10-28T16:40:00Z');   // 10:40 in Costa Rica: 07:00, 08:00 and 09:00 runs were missed
   addRow(b, { hour: 7 });
-  assert.equal(b.hourlyAlertJob().sent, 1);
+  assert.equal(b.alertCheckJob().sent, 1);
 });
 
 test('time zones: a person in Madrid gets theirs at 08:00 Madrid time', () => {
   const b = backendAt('2026-10-28T07:10:00Z');   // 08:10 in Madrid, 01:10 in Costa Rica
   addRow(b, { email: 'madrid@example.com', hour: 8, timezone: 'Europe/Madrid' });
   addRow(b, { email: 'cr@example.com', hour: 8 });
-  assert.equal(b.hourlyAlertJob().due, 1);
+  assert.equal(b.alertCheckJob().due, 1);
   assert.deepEqual(sentTo(b), ['madrid@example.com']);
 });
 
@@ -124,11 +140,11 @@ test('frequencies: every day, weekdays only, once a week', () => {
   addRow(saturday, { email: 'weekdays@example.com', frequency: 'weekdays' });
   addRow(saturday, { email: 'saturdays@example.com', frequency: 'weekly', weekday: 6 });
   addRow(saturday, { email: 'mondays@example.com', frequency: 'weekly', weekday: 1 });
-  saturday.hourlyAlertJob();
+  saturday.alertCheckJob();
   assert.deepEqual(sentTo(saturday).sort(), ['daily@example.com', 'saturdays@example.com']);
 
   const monday = backendAt('2026-11-02T14:00:00Z', saturday.__dump());
-  monday.hourlyAlertJob();
+  monday.alertCheckJob();
   assert.deepEqual(sentTo(monday).sort(), ['mondays@example.com', 'weekdays@example.com'],
     'daily@ and saturdays@ already had these products on Saturday (3-day rule)');
 });
@@ -136,14 +152,14 @@ test('frequencies: every day, weekdays only, once a week', () => {
 test('each person has their own 3-day rule, and a status that gets worse is sent again', () => {
   const day1 = backendAt('2026-10-28T13:10:00Z');
   addRow(day1, { email: 'a@example.com' });
-  day1.hourlyAlertJob();
+  day1.alertCheckJob();
 
   const day2 = backendAt('2026-10-29T13:10:00Z', day1.__dump());
   addRow(day2, { email: 'b@example.com' });
   const coral = api(day2, 'getBootstrap').data.summary.find((s) => s.sku === 'LB-CORAL');
   assert.equal(coral.status, 'REORDER NOW');
   api(day2, 'addMovements', { date: '2026-10-29', type: 'SALE', channel: 'B2C', lines: [{ sku: 'LB-CORAL', qty: coral.on_hand }] });
-  day2.hourlyAlertJob();
+  day2.alertCheckJob();
   assert.deepEqual(sentTo(day2).sort(), ['a@example.com', 'b@example.com']);
   const toA = day2.__sentEmails.find((m) => m.to === 'a@example.com');
   assert.match(toA.body, /^OUT OF STOCK\n(- .*\n)*- Lip Balm Coral/m, 'a@ only gets what is new or worse');
@@ -152,7 +168,7 @@ test('each person has their own 3-day rule, and a status that gets worse is sent
 
 test('validation, duplicates, removing and adding back', () => {
   const b = backendAt('2026-10-28T13:00:00Z');
-  const bad = api(b, 'saveRecipient', { recipient: person({ email: 'nope', hour: 25, timezone: 'Mars/Base' }) });
+  const bad = api(b, 'saveRecipient', { recipient: person({ email: 'nope', hour: 7, minute: 75, timezone: 'Mars/Base' }) });
   assert.equal(bad.ok, false);
   assert.equal(bad.details.fields.length, 3);
 
@@ -173,7 +189,7 @@ test('validation, duplicates, removing and adding back', () => {
 
 test('nobody on the list, or nobody due: no email; the old daily job does nothing', () => {
   const b = backendAt('2026-10-28T13:10:00Z');
-  assert.deepEqual(JSON.parse(JSON.stringify(b.hourlyAlertJob())), { checked: 0, due: 0, sent: 0 });
-  assert.equal(b.dailyAlertJob().reason, 'replaced by hourlyAlertJob');
+  assert.deepEqual(JSON.parse(JSON.stringify(b.alertCheckJob())), { checked: 0, due: 0, sent: 0 });
+  assert.equal(b.dailyAlertJob().reason, 'replaced by alertCheckJob');
   assert.equal(b.__sentEmails.length, 0);
 });

@@ -3,24 +3,26 @@
  * The stock alert email. Each person on the alert list (AlertRecipients tab, managed on the
  * Settings page) chooses their own time, time zone, frequency and language.
  *
- *   hourlyAlertJob()      run every hour by a trigger the app creates by itself (see
+ *   alertCheckJob()       run every 5 minutes by a trigger the app creates by itself (see
  *                         ensureAlertTrigger_ in Recipients.gs). Emails everyone who is due.
+ *   hourlyAlertJob()      the earlier hourly version. An old trigger may still call it: it switches
+ *                         the triggers over to alertCheckJob and then does the same check.
  *   sendNowTo_()          the email sent straight away when someone is saved on the Settings page.
  *   previewAlertEmail()   run by hand to see in the log what would be sent, without sending.
  *   installTriggers()     optional: does by hand what the app already does by itself.
- *   dailyAlertJob()       old single daily email, replaced by hourlyAlertJob. Kept (doing nothing)
+ *   dailyAlertJob()       old single daily email, replaced by alertCheckJob. Kept (doing nothing)
  *                         because an old trigger may still call it.
  *
  * Who is due: today is one of their days (every day / Monday-Friday / their weekly day), the
- * clock where they are has reached their hour, and they have not had today's email yet. So if
- * Google skips an hourly run, the next run still sends it, and nobody gets it twice in a day.
+ * clock where they are has reached their time, and they have not had today's email yet. So if
+ * Google skips or delays a run, the next run still sends it, and nobody gets it twice in a day.
  */
 
 var ALERT_REPEAT_DAYS = 3;          // don't repeat the same product to the same person within 3 days...
 var ALERT_STATUSES = ['OUT', 'REORDER NOW', 'LOW'];
 var ALERT_RANK = { 'OUT': 0, 'REORDER NOW': 1, 'LOW': 2 }; // ...unless it got worse (lower rank)
 
-function hourlyAlertJob() {
+function alertCheckJob() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -46,23 +48,29 @@ function hourlyAlertJob() {
       r.updated_at = nowISO_();
       updateRow_('AlertRecipients', r);
     });
-    Logger.log('Alert job: ' + due.length + ' due, ' + sent + ' email(s) sent.');
+    Logger.log('Alert check: ' + due.length + ' due, ' + sent + ' email(s) sent.');
     return { checked: recipients.length, due: due.length, sent: sent };
   } finally {
     lock.releaseLock();
   }
 }
 
-/** Replaced by hourlyAlertJob. An old daily trigger may still call it: it does nothing. */
+/** The earlier hourly check. Its old trigger moves everything to the 5-minute check, then checks. */
+function hourlyAlertJob() {
+  ensureAlertTrigger_();
+  return alertCheckJob();
+}
+
+/** Replaced by alertCheckJob. An old daily trigger may still call it: it does nothing. */
 function dailyAlertJob() {
-  Logger.log('dailyAlertJob is no longer used: alerts are sent by hourlyAlertJob.');
-  return { sent: false, reason: 'replaced by hourlyAlertJob' };
+  Logger.log('dailyAlertJob is no longer used: alerts are sent by alertCheckJob.');
+  return { sent: false, reason: 'replaced by alertCheckJob' };
 }
 
 /** Optional: the app creates the hourly trigger by itself, but running this by hand does the same. */
 function installTriggers() {
   var result = ensureAlertTrigger_();
-  Logger.log('Hourly alert check: ' + result);
+  Logger.log('Alert check every 5 minutes: ' + result);
   return result;
 }
 
@@ -71,7 +79,7 @@ function previewAlertEmail() {
   var settings = getSettings_();
   var candidates = alertCandidates_(settings);
   var email = composeAlertEmail_({ today: candidates.today, items: candidates.items }, settings,
-    { language: 'en', hour: 7, timezone: DEFAULT_ALERT_TZ, frequency: 'daily', weekday: 1 });
+    { language: 'en', hour: 7, minute: 0, timezone: DEFAULT_ALERT_TZ, frequency: 'daily', weekday: 1 });
   Logger.log(email.subject + '\n\n' + email.text);
   return email;
 }
@@ -99,13 +107,20 @@ function sendNowTo_(recipient) {
 
 // ---------------------------------------------------------------- who is due, what to send
 
-/** Date, hour (0-23) and weekday (1 = Monday ... 7 = Sunday) where the person is. */
+/** Date, hour (0-23), minutes since midnight and weekday (1 = Monday ... 7 = Sunday) where the person is. */
 function localParts_(date, timeZone) {
+  var hour = Number(Utilities.formatDate(date, timeZone, 'H'));
   return {
     date: Utilities.formatDate(date, timeZone, 'yyyy-MM-dd'),
-    hour: Number(Utilities.formatDate(date, timeZone, 'H')),
+    hour: hour,
+    minutes: hour * 60 + Number(Utilities.formatDate(date, timeZone, 'mm')),
     weekday: Number(Utilities.formatDate(date, timeZone, 'u'))
   };
+}
+
+/** The person's chosen time as minutes since midnight (older rows have no minute: :00). */
+function chosenMinutes_(recipient) {
+  return Number(recipient.hour) * 60 + (Number(recipient.minute) || 0);
 }
 
 function isScheduledDay_(recipient, weekday) {
@@ -117,7 +132,7 @@ function isScheduledDay_(recipient, weekday) {
 function isDue_(recipient, now) {
   var local = localParts_(now, recipient.timezone || DEFAULT_ALERT_TZ);
   return isScheduledDay_(recipient, local.weekday) &&
-    local.hour >= Number(recipient.hour) &&
+    local.minutes >= chosenMinutes_(recipient) &&
     recipient.last_sent !== local.date;
 }
 
@@ -218,12 +233,13 @@ function fill_(template, values) {
   return String(template).replace(/\{(\w+)\}/g, function (m, key) { return key in values ? values[key] : m; });
 }
 
-/** "every day at 08:00 (America/Costa_Rica)" in the person's language. */
+/** "every day at 08:30 (America/Costa_Rica)" in the person's language. */
 function describeSchedule_(recipient) {
   var tx = alertText_(recipient.language);
   var hour = Number(recipient.hour);
+  var minute = Number(recipient.minute) || 0;
   var values = {
-    time: (hour < 10 ? '0' : '') + hour + ':00',
+    time: (hour < 10 ? '0' : '') + hour + ':' + (minute < 10 ? '0' : '') + minute,
     tz: recipient.timezone || DEFAULT_ALERT_TZ,
     day: tx.dayNames[(Number(recipient.weekday) || 1) - 1]
   };

@@ -43,12 +43,13 @@ var SCHEMA = {
     ['date', 'date'], ['sku', 'str'], ['alert_type', 'str'], ['message', 'str'], ['emailed', 'bool'],
     ['recipient', 'str']   // who got this alert (the 3-day repeat rule is per person)
   ],
-  // Who gets the stock alert email and when (Settings page). hour = 0-23 in their time zone;
+  // Who gets the stock alert email and when (Settings page). hour (0-23) and minute in their time zone;
   // frequency = daily / weekdays / weekly (weekday 1 = Monday ... 7 = Sunday); last_sent = their local date.
   AlertRecipients: [
     ['recipient_id', 'str'], ['email', 'str'], ['hour', 'int'], ['timezone', 'str'], ['frequency', 'str'],
     ['weekday', 'int'], ['language', 'str'], ['active', 'bool'], ['added_by', 'str'],
-    ['created_at', 'ts'], ['updated_at', 'ts'], ['last_sent', 'date']
+    ['created_at', 'ts'], ['updated_at', 'ts'], ['last_sent', 'date'],
+    ['minute', 'int']   // 0-59, added after hour; empty in older rows means :00
   ],
   // Remembers "this name in a sales file means this SKU" (used by the import page).
   NameMap: [

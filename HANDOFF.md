@@ -129,9 +129,9 @@ Siddart and the alert emails come from his Gmail. Her own web link
    version**, click **Deploy**, and **Allow** if Google asks. Her link now runs the new code as her.
 2. **[Claude]** Put her link back in `frontend/config.js` (the old line is in a comment there), push.
 3. **[Client]** Open the website, go to **Settings** and click **Save and send email** on one person.
-   That creates her own hourly check.
-4. **[Siddart]** In Apps Script, click the **clock icon (Triggers)** and delete **your** `hourlyAlertJob`
-   trigger. **[Claude]** removes the temporary link (`clasp undeploy AKfycbwFreGa...`).
+   That creates her own alert check (every 5 minutes).
+4. **[Siddart]** In Apps Script, click the **clock icon (Triggers)** and delete **your** `alertCheckJob`
+   trigger (or `hourlyAlertJob`, if it is still there). **[Claude]** removes the temporary link (`clasp undeploy AKfycbwFreGa...`).
 
 Nobody gets an email twice during the switch: the app records in the AlertRecipients tab who already
 had today's email.
