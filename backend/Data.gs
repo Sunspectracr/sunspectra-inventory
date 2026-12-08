@@ -40,7 +40,15 @@ var SCHEMA = {
     ['key', 'str'], ['value', 'str']
   ],
   AlertLog: [
-    ['date', 'date'], ['sku', 'str'], ['alert_type', 'str'], ['message', 'str'], ['emailed', 'bool']
+    ['date', 'date'], ['sku', 'str'], ['alert_type', 'str'], ['message', 'str'], ['emailed', 'bool'],
+    ['recipient', 'str']   // who got this alert (the 3-day repeat rule is per person)
+  ],
+  // Who gets the stock alert email and when (Settings page). hour = 0-23 in their time zone;
+  // frequency = daily / weekdays / weekly (weekday 1 = Monday ... 7 = Sunday); last_sent = their local date.
+  AlertRecipients: [
+    ['recipient_id', 'str'], ['email', 'str'], ['hour', 'int'], ['timezone', 'str'], ['frequency', 'str'],
+    ['weekday', 'int'], ['language', 'str'], ['active', 'bool'], ['added_by', 'str'],
+    ['created_at', 'ts'], ['updated_at', 'ts'], ['last_sent', 'date']
   ],
   // Remembers "this name in a sales file means this SKU" (used by the import page).
   NameMap: [
@@ -74,7 +82,27 @@ function getSpreadsheet_() {
 
 function getSheet_(name) {
   var sheet = getSpreadsheet_().getSheetByName(name);
+  // Tabs added by newer versions of the app are created on first use, so nobody has to run setup().
+  if (!sheet && SCHEMA[name]) sheet = ensureTab_(name);
   if (!sheet) throw new Error('The "' + name + '" tab is missing. Run setup() in Apps Script.');
+  return sheet;
+}
+
+/**
+ * Creates a tab if it is missing and fills in any missing header cells (e.g. a column added by
+ * a newer version). Never changes existing headers or data.
+ */
+function ensureTab_(table) {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(table) || ss.insertSheet(table);
+  var headers = columnNames_(table);
+  var lastCol = sheet.getLastColumn();
+  var current = lastCol ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  for (var c = 0; c < headers.length; c++) {
+    if (!current[c]) sheet.getRange(1, c + 1).setValue(headers[c]);
+  }
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
   return sheet;
 }
 

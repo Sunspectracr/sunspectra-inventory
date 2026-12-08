@@ -25,7 +25,11 @@ var ACTIONS = {
   listCounts:       ['listCounts_', false],
   importRows:       ['importRows_', true],
   getReport:        ['getReport_', false],
-  getKpis:          ['getKpis_', false]
+  getKpis:          ['getKpis_', false],
+  // listRecipients is a write: the first time, it moves the old alert list and creates the hourly check.
+  listRecipients:   ['listRecipients_', true],
+  saveRecipient:    ['saveRecipient_', true],
+  removeRecipient:  ['removeRecipient_', true]
 };
 
 /** A GET just says the API is alive (handy to test the deployment URL in a browser). */

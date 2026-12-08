@@ -1,90 +1,179 @@
-// Tests for the daily alert email (backend/Alerts.gs), run against the fake spreadsheet.
+// Tests for the stock alert emails (backend/Alerts.gs and backend/Recipients.gs),
+// run against the fake spreadsheet with the clock fixed at chosen moments.
+// Costa Rica is UTC-6 all year, so 13:10 UTC is 07:10 in Costa Rica.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBackend, callApi } = require('../dev/fake-apps-script');
 
-const DAY1 = '2026-10-28T13:00:00Z'; // 7:00 in Costa Rica
-
-/** Backend with sample data and an alert email, at a fixed date. Pass `saved` to keep data. */
+/** Backend at a fixed moment. Without `saved`, it starts with the sample data (dated around 28 Oct 2026). */
 function backendAt(now, saved) {
   const b = loadBackend({ now, saved });
-  if (!saved) {
-    b.loadSampleData();
-    callApi(b, { key: 'dev-key', user: 'T', action: 'updateSettings', payload: { settings: { alert_email: 'owner@example.com', app_url: 'https://inventory.example.com/' } } });
-  }
+  if (!saved) b.loadSampleData();
   return b;
 }
+const api = (b, action, payload) => callApi(b, { key: 'dev-key', user: 'Siddart', action, payload });
+const person = (extra = {}) => ({ email: 'owner@example.com', hour: 7, timezone: 'America/Costa_Rica', frequency: 'daily', weekday: 1, language: 'en', ...extra });
 
-test('sends one summary email with the three sections, then stays quiet for 3 days', () => {
-  const b = backendAt(DAY1);
-  const result = b.dailyAlertJob();
-  assert.equal(result.sent, true);
-  assert.equal(b.__sentEmails.length, 1);
+/** Puts someone on the list directly (no "welcome" email), like the move from the old list does. */
+function addRow(b, extra = {}) {
+  const p = person(extra);
+  b.appendRows_('AlertRecipients', [{
+    recipient_id: 'R-' + p.email, ...p, active: true, added_by: 'test', created_at: '', updated_at: '', last_sent: ''
+  }]);
+}
+const sentTo = (b) => b.__sentEmails.map((m) => m.to);
+
+test('the old single alert list moves to the new list once, and the old setting is emptied', () => {
+  const b = backendAt('2026-10-28T13:00:00Z');
+  api(b, 'updateSettings', { settings: { alert_email: 'owner@example.com, manager@example.com', alert_hour: 8 } });
+
+  const list = api(b, 'listRecipients').data;
+  assert.deepEqual(list.recipients.map((r) => [r.email, r.hour, r.timezone, r.frequency, r.language]), [
+    ['owner@example.com', 8, 'America/Costa_Rica', 'daily', 'en'],
+    ['manager@example.com', 8, 'America/Costa_Rica', 'daily', 'en']
+  ]);
+  assert.equal(api(b, 'getBootstrap').data.settings.alert_email, '');
+  assert.equal(api(b, 'listRecipients').data.recipients.length, 2, 'not moved twice');
+});
+
+test('the app creates its own hourly check and removes the old daily one, without duplicates', () => {
+  const b = backendAt('2026-10-28T13:00:00Z');
+  b.__triggers.push({ getHandlerFunction: () => 'dailyAlertJob' });
+  assert.equal(api(b, 'listRecipients').data.trigger, 'ok');
+  api(b, 'listRecipients');
+  assert.deepEqual(b.__triggers.map((t) => [t.getHandlerFunction(), t.everyHours]), [['hourlyAlertJob', 1]]);
+});
+
+test('saving a person emails them straight away, in their language, and records who added them', () => {
+  const b = backendAt('2026-10-28T13:00:00Z');   // 07:00 in Costa Rica
+  const res = api(b, 'saveRecipient', { recipient: person({ language: 'es', hour: 9 }) });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.email_sent, true);
+  assert.ok(res.data.items > 0);
+  assert.equal(res.data.recipient.added_by, 'Siddart');
+  assert.equal(res.data.recipient.last_sent, '', 'their 09:00 email today is still to come');
   const mail = b.__sentEmails[0];
   assert.equal(mail.to, 'owner@example.com');
-  assert.match(mail.subject, /out of stock/);
-  assert.match(mail.body, /OUT OF STOCK/);
-  assert.match(mail.body, /REORDER NOW/);
-  assert.match(mail.body, /RUNNING LOW/);
-  assert.match(mail.body, /LB-CARMESI/);
-  assert.match(mail.htmlBody, /https:\/\/inventory\.example\.com\/#\/reorder/);
-  assert.doesNotMatch(mail.body, /OPP-K1V/, 'deactivated products are never alerted');
-
-  // Every alert is logged.
-  const logged = b.__dump().AlertLog.length - 1;
-  assert.equal(logged, result.count);
-
-  // Same day and the next 2 days: nothing new, so no email.
-  assert.equal(b.dailyAlertJob().sent, false);
-  const day3 = backendAt('2026-10-30T13:00:00Z', b.__dump());
-  assert.equal(day3.dailyAlertJob().sent, false);
-
-  // After 3 days the still-open problems are reported again.
-  const day4 = backendAt('2026-10-31T13:00:00Z', b.__dump());
-  assert.equal(day4.dailyAlertJob().sent, true);
+  assert.match(mail.subject, /^Alerta de inventario de SunSpectra/);
+  assert.match(mail.body, /AGOTADOS/);
+  assert.match(mail.body, /todos los días a las 09:00 \(America\/Costa_Rica\)/);
+  assert.equal(api(b, 'listRecipients').data.recipients.length, 1);
 });
 
-test('a product whose status gets worse is reported again right away', () => {
-  const b = backendAt(DAY1);
-  b.dailyAlertJob();
-  const api = (action, payload) => callApi(b, { key: 'dev-key', user: 'T', action, payload });
-  const row = api('getBootstrap').data.summary.find((s) => s.sku === 'LB-CORAL');
-  assert.equal(row.status, 'REORDER NOW');
-  api('addMovements', { date: '2026-10-28', type: 'SALE', channel: 'B2C', lines: [{ sku: 'LB-CORAL', qty: row.on_hand }] });
-
-  const again = b.dailyAlertJob();
-  assert.equal(again.sent, true);
-  assert.equal(again.count, 1);
-  assert.match(b.__sentEmails[1].body, /OUT OF STOCK\n- Lip Balm Coral/);
-});
-
-test('no email without an alert address, or when nothing needs attention', () => {
-  const b = loadBackend({ now: DAY1 });
+test('with nothing to report, saving sends a short "you are set up" email', () => {
+  const b = loadBackend({ now: '2026-10-28T13:00:00Z' });
   b.setup();
-  assert.equal(b.dailyAlertJob().reason, 'no alert_email');
-  callApi(b, { key: 'dev-key', user: 'T', action: 'updateSettings', payload: { settings: { alert_email: 'owner@example.com' } } });
-  assert.equal(b.dailyAlertJob().reason, 'nothing new');
+  const res = api(b, 'saveRecipient', { recipient: person({ frequency: 'weekly', weekday: 5, hour: 16 }) });
+  assert.equal(res.data.email_sent, true);
+  assert.equal(res.data.items, 0);
+  assert.match(b.__sentEmails[0].subject, /stock alerts are set up/);
+  assert.match(b.__sentEmails[0].body, /every Friday at 16:00 \(America\/Costa_Rica\)/);
+});
+
+test('saving after the person\'s time on one of their days counts as today\'s email', () => {
+  const b = backendAt('2026-10-28T21:00:00Z');   // 15:00 in Costa Rica
+  const res = api(b, 'saveRecipient', { recipient: person({ hour: 7 }) });
+  assert.equal(res.data.recipient.last_sent, '2026-10-28');
+  assert.equal(b.hourlyAlertJob().due, 0);
+  assert.equal(b.__sentEmails.length, 1, 'only the email from saving');
+});
+
+test('the hourly check emails a person once a day at their hour, then follows the 3-day rule', () => {
+  const early = backendAt('2026-10-28T12:30:00Z');   // 06:30 in Costa Rica
+  addRow(early, { hour: 7 });
+  assert.equal(early.hourlyAlertJob().due, 0, 'not 7:00 yet');
+
+  const onTime = backendAt('2026-10-28T13:10:00Z', early.__dump());
+  assert.deepEqual(JSON.parse(JSON.stringify(onTime.hourlyAlertJob())), { checked: 1, due: 1, sent: 1 });
+  assert.deepEqual(sentTo(onTime), ['owner@example.com']);
+  assert.match(onTime.__sentEmails[0].subject, /^SunSpectra stock alert: /);
+
+  const laterSameDay = backendAt('2026-10-28T15:10:00Z', onTime.__dump());
+  assert.equal(laterSameDay.hourlyAlertJob().due, 0, 'already had today\'s email');
+
+  const nextDay = backendAt('2026-10-29T13:10:00Z', laterSameDay.__dump());
+  const r = nextDay.hourlyAlertJob();
+  assert.equal(r.due, 1);
+  assert.equal(r.sent, 0, 'same products within 3 days: nothing new, no email');
+
+  const threeDaysLater = backendAt('2026-10-31T13:10:00Z', nextDay.__dump());
+  assert.equal(threeDaysLater.hourlyAlertJob().sent, 1, 'repeated after 3 days');
+
+  const log = threeDaysLater.__dump().AlertLog;
+  assert.equal(log[0][5], 'recipient', 'the AlertLog tab got its new column by itself');
+  assert.ok(log.slice(1).every((row) => row[5] === 'owner@example.com'));
+});
+
+test('if a run is missed, the next hourly run still sends the day\'s email', () => {
+  const b = backendAt('2026-10-28T16:40:00Z');   // 10:40 in Costa Rica: 07:00, 08:00 and 09:00 runs were missed
+  addRow(b, { hour: 7 });
+  assert.equal(b.hourlyAlertJob().sent, 1);
+});
+
+test('time zones: a person in Madrid gets theirs at 08:00 Madrid time', () => {
+  const b = backendAt('2026-10-28T07:10:00Z');   // 08:10 in Madrid, 01:10 in Costa Rica
+  addRow(b, { email: 'madrid@example.com', hour: 8, timezone: 'Europe/Madrid' });
+  addRow(b, { email: 'cr@example.com', hour: 8 });
+  assert.equal(b.hourlyAlertJob().due, 1);
+  assert.deepEqual(sentTo(b), ['madrid@example.com']);
+});
+
+test('frequencies: every day, weekdays only, once a week', () => {
+  const saturday = backendAt('2026-10-31T14:00:00Z');   // Saturday 08:00 in Costa Rica
+  addRow(saturday, { email: 'daily@example.com' });
+  addRow(saturday, { email: 'weekdays@example.com', frequency: 'weekdays' });
+  addRow(saturday, { email: 'saturdays@example.com', frequency: 'weekly', weekday: 6 });
+  addRow(saturday, { email: 'mondays@example.com', frequency: 'weekly', weekday: 1 });
+  saturday.hourlyAlertJob();
+  assert.deepEqual(sentTo(saturday).sort(), ['daily@example.com', 'saturdays@example.com']);
+
+  const monday = backendAt('2026-11-02T14:00:00Z', saturday.__dump());
+  monday.hourlyAlertJob();
+  assert.deepEqual(sentTo(monday).sort(), ['mondays@example.com', 'weekdays@example.com'],
+    'daily@ and saturdays@ already had these products on Saturday (3-day rule)');
+});
+
+test('each person has their own 3-day rule, and a status that gets worse is sent again', () => {
+  const day1 = backendAt('2026-10-28T13:10:00Z');
+  addRow(day1, { email: 'a@example.com' });
+  day1.hourlyAlertJob();
+
+  const day2 = backendAt('2026-10-29T13:10:00Z', day1.__dump());
+  addRow(day2, { email: 'b@example.com' });
+  const coral = api(day2, 'getBootstrap').data.summary.find((s) => s.sku === 'LB-CORAL');
+  assert.equal(coral.status, 'REORDER NOW');
+  api(day2, 'addMovements', { date: '2026-10-29', type: 'SALE', channel: 'B2C', lines: [{ sku: 'LB-CORAL', qty: coral.on_hand }] });
+  day2.hourlyAlertJob();
+  assert.deepEqual(sentTo(day2).sort(), ['a@example.com', 'b@example.com']);
+  const toA = day2.__sentEmails.find((m) => m.to === 'a@example.com');
+  assert.match(toA.body, /^OUT OF STOCK\n(- .*\n)*- Lip Balm Coral/m, 'a@ only gets what is new or worse');
+  assert.doesNotMatch(toA.body, /REORDER NOW|RUNNING LOW/);
+});
+
+test('validation, duplicates, removing and adding back', () => {
+  const b = backendAt('2026-10-28T13:00:00Z');
+  const bad = api(b, 'saveRecipient', { recipient: person({ email: 'nope', hour: 25, timezone: 'Mars/Base' }) });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.details.fields.length, 3);
+
+  const first = api(b, 'saveRecipient', { recipient: person() }).data.recipient;
+  assert.match(api(b, 'saveRecipient', { recipient: person({ email: 'OWNER@example.com' }) }).error, /already on the list/);
+
+  // Change the time of an existing person: same row.
+  const moved = api(b, 'saveRecipient', { recipient: { ...first, hour: 18 } }).data.recipient;
+  assert.equal(moved.recipient_id, first.recipient_id);
+  assert.equal(moved.hour, 18);
+
+  assert.equal(api(b, 'removeRecipient', { recipient_id: first.recipient_id }).ok, true);
+  assert.equal(api(b, 'listRecipients').data.recipients.length, 0);
+  const back = api(b, 'saveRecipient', { recipient: person() }).data.recipient;
+  assert.equal(back.recipient_id, first.recipient_id, 'adding the address again brings back the same row');
+  assert.equal(b.__dump().AlertRecipients.length - 1, 1);
+});
+
+test('nobody on the list, or nobody due: no email; the old daily job does nothing', () => {
+  const b = backendAt('2026-10-28T13:10:00Z');
+  assert.deepEqual(JSON.parse(JSON.stringify(b.hourlyAlertJob())), { checked: 0, due: 0, sent: 0 });
+  assert.equal(b.dailyAlertJob().reason, 'replaced by hourlyAlertJob');
   assert.equal(b.__sentEmails.length, 0);
-});
-
-test('installTriggers never creates duplicates', () => {
-  const b = backendAt(DAY1);
-  b.installTriggers();
-  b.installTriggers();
-  assert.equal(b.__triggers.length, 1);
-  assert.equal(b.__triggers[0].hour, 7);
-});
-
-test('several alert addresses are saved comma-separated, all get the email, and the list can be emptied', () => {
-  const b = backendAt(DAY1);
-  const api = (settings) => callApi(b, { key: 'dev-key', user: 'T', action: 'updateSettings', payload: { settings } });
-
-  assert.equal(api({ alert_email: 'owner@example.com, manager@example.com' }).data.settings.alert_email, 'owner@example.com, manager@example.com');
-  assert.equal(b.dailyAlertJob().sent, true);
-  assert.equal(b.__sentEmails[0].to, 'owner@example.com, manager@example.com', 'one email addressed to everyone on the list');
-
-  assert.equal(api({ alert_email: 'manager@example.com' }).data.settings.alert_email, 'manager@example.com', 'removing one keeps the other');
-  assert.equal(api({ alert_email: 'not-an-email, manager@example.com' }).ok, false);
-  assert.equal(api({ alert_email: '' }).data.settings.alert_email, '');
-  assert.equal(b.dailyAlertJob().reason, 'no alert_email', 'an empty list switches the daily email off');
 });

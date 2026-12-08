@@ -84,13 +84,15 @@ function createFakeSpreadsheet(saved) {
   return { spreadsheet, dump: () => Object.fromEntries(sheets) };
 }
 
-/** Formats a Date like Utilities.formatDate for the few patterns the backend uses. */
+/** Formats a Date like Utilities.formatDate for the few patterns the backend uses (yyyy MM dd HH H mm u). */
 function formatDate(date, timeZone, pattern) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  // Throws a RangeError for an unknown time zone, like a bad zone would fail in Apps Script.
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short'
   }).formatToParts(date).map((p) => [p.type, p.value]));
-  return pattern.replace('yyyy', parts.year).replace('MM', parts.month).replace('dd', parts.day)
-    .replace('HH', parts.hour).replace('mm', parts.minute);
+  const weekday = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[parts.weekday];
+  const tokens = { yyyy: parts.year, MM: parts.month, dd: parts.day, HH: parts.hour, H: String(Number(parts.hour)), mm: parts.minute, u: String(weekday) };
+  return pattern.replace(/yyyy|MM|dd|HH|H|mm|u/g, (t) => tokens[t]);
 }
 
 /**
@@ -136,7 +138,7 @@ function loadBackend({ saved, accessKey = 'dev-key', now } = {}) {
       getProjectTriggers: () => triggers,
       newTrigger: (fnName) => {
         const t = { fnName, getHandlerFunction: () => fnName };
-        const builder = { timeBased: () => builder, everyDays: () => builder, atHour: (h) => { t.hour = h; return builder; },
+        const builder = { timeBased: () => builder, everyDays: () => builder, everyHours: (n) => { t.everyHours = n; return builder; }, atHour: (h) => { t.hour = h; return builder; },
           inTimezone: () => builder, create: () => { triggers.push(t); return t; } };
         return builder;
       },
