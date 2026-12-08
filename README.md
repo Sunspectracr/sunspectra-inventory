@@ -140,20 +140,22 @@ From now on, every change pushed to GitHub is published automatically.
 Then open **Site configuration → Access & security → Visitor access** and make sure the site is
 **not** password-protected, otherwise people who aren't on your Netlify team can't open it.
 
-### Step 9: Turn on the daily email
+### Step 9: Turn on the stock alert emails
 
-1. In the app, open **Settings** and fill in:
-   - **Alert email(s)**: where the daily email goes (several addresses separated by commas).
-   - **Alert hour**: the hour it arrives (default 7, Costa Rica time).
-   - **App address**: your Cloudflare address, so the email can link to the app.
-   Click **Save**.
-2. In Apps Script, choose **installTriggers** and click **Run** (allow the new permissions).
-3. To check what the email will look like without sending it, run **previewAlertEmail** and
-   open **Execution log**.
+1. In the app, open **Settings** → **Who gets the stock alert email**. For each person, enter their
+   **email**, **time**, **time zone**, **how often** (every day, weekdays, or once a week on a chosen
+   day) and **email language**, then click **Add and send first email**. They get an email straight
+   away, so you know it works.
+2. Further down, set **App address** (your website address, used for the button in the emails) and
+   click **Save**.
 
-The email is sent only when there is something to report: products out of stock, to reorder now,
-or running low. The same product is repeated at most every 3 days, unless its situation gets worse.
-If you change the alert hour, run **installTriggers** again (it never creates duplicates).
+That's all: the app sets up its own hourly check the first time the list is used. The email is sent
+only when there is something to report: products out of stock, to reorder now, or running low. The
+same product is repeated to the same person at most every 3 days, unless its situation gets worse.
+
+Only if Google ever asks for permission again: in Apps Script, open **Alerts.gs**, choose
+**installTriggers** and click **Run**, then **Allow**. To see what an email would look like without
+sending it, run **previewAlertEmail** and open **Execution log**.
 
 ---
 
@@ -221,10 +223,10 @@ case-sensitive.
 **"Tab 'X' column N is 'Y' but should be 'Z'"**
 → Someone edited the header row in the Sheet. Put the header back as the message says, then run `setup()`.
 
-**The daily email doesn't arrive**
-→ Check: Settings has an alert email; `installTriggers` was run (Apps Script → **Triggers**, the
-clock icon, should show one `dailyAlertJob`); the spam folder. Apps Script → **Executions** shows
-each run and any error. Remember: no email is sent on days with nothing new.
+**An alert email doesn't arrive**
+→ Check: the person is on the list in Settings with the right time zone; the spam folder; Apps
+Script → **Triggers** (clock icon) shows one `hourlyAlertJob`; Apps Script → **Executions** shows
+each run and any error. Remember: no email is sent on days with nothing new for that person.
 
 **"Someone else is saving right now"**
 → Two people saved at the same second. Wait a few seconds and save again.

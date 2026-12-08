@@ -116,3 +116,22 @@ Nothing secret is stored in the repo (the access key lives only in Apps Script),
 - **The website says it is not connected:** `config.js` still has the old URL (step 24).
 - **No daily email:** check Settings has an alert email, check **Triggers** has `dailyAlertJob`, check spam. Remember: nothing is sent on days with nothing new.
 - **The site shows an old version after an update:** reload with Cmd+Shift+R (Mac) or Ctrl+Shift+R (Windows).
+
+## Switching the alerts to Mariola's account (added 2026-12-08)
+
+Per-person alert emails went live from **Siddart's** Google account, because Mariola was not
+available. Her Sheet and data are unchanged and still hers, but until this switch the app runs as
+Siddart and the alert emails come from his Gmail. Her own web link
+(`...AKfycbzEFANI.../exec`, deployment version 1) was left untouched.
+
+1. **[Client]** Open her Sheet → **Extensions → Apps Script** → **Deploy → Manage deployments**.
+   Pick her deployment (the one ending in `...O2IWw`), click the **pencil**, choose **Version: New
+   version**, click **Deploy**, and **Allow** if Google asks. Her link now runs the new code as her.
+2. **[Claude]** Put her link back in `frontend/config.js` (the old line is in a comment there), push.
+3. **[Client]** Open the website, go to **Settings** and click **Save and send email** on one person.
+   That creates her own hourly check.
+4. **[Siddart]** In Apps Script, click the **clock icon (Triggers)** and delete **your** `hourlyAlertJob`
+   trigger. **[Claude]** removes the temporary link (`clasp undeploy AKfycbwFreGa...`).
+
+Nobody gets an email twice during the switch: the app records in the AlertRecipients tab who already
+had today's email.
