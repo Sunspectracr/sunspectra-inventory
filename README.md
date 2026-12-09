@@ -150,7 +150,8 @@ Then open **Site configuration → Access & security → Visitor access** and ma
    click **Save**.
 
 That's all: the app sets up its own check (every 5 minutes) the first time the list is used, so each
-email arrives within about 5 minutes of the chosen time. The email is sent
+email arrives within about 5 minutes of the chosen time (never more than 30 minutes late: if Google
+runs no check in that half hour, that day's email is skipped). The email is sent
 only when there is something to report: products out of stock, to reorder now, or running low. The
 same product is repeated to the same person at most every 3 days, unless its situation gets worse.
 

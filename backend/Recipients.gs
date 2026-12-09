@@ -45,9 +45,9 @@ function saveRecipient_(payload, ctx) {
   row.updated_at = now;
 
   var mail = sendNowTo_(row);
-  // They just got an email: if their time has already passed today, that counts as today's.
-  var local = localParts_(new Date(), row.timezone);
-  if (mail.sent && isScheduledDay_(row, local.weekday) && local.minutes >= chosenMinutes_(row)) row.last_sent = local.date;
+  // They just got an email: if their scheduled one is due right now, this one counts as it.
+  var due = mail.sent ? dueDate_(row, new Date()) : '';
+  if (due) row.last_sent = due;
 
   if (isNew) appendRows_('AlertRecipients', [row]);
   else updateRow_('AlertRecipients', row);

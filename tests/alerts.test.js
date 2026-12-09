@@ -86,8 +86,8 @@ test('with nothing to report, saving sends a short "you are set up" email', () =
   assert.match(b.__sentEmails[0].body, /every Friday at 16:45 \(America\/Costa_Rica\)/);
 });
 
-test('saving after the person\'s time on one of their days counts as today\'s email', () => {
-  const b = backendAt('2026-10-28T21:00:00Z');   // 15:00 in Costa Rica
+test('saving someone during their sending window counts as that day\'s email; no second one', () => {
+  const b = backendAt('2026-10-28T13:10:00Z');   // 07:10 in Costa Rica
   const res = api(b, 'saveRecipient', { recipient: person({ hour: 7 }) });
   assert.equal(res.data.recipient.last_sent, '2026-10-28');
   assert.equal(b.alertCheckJob().due, 0);
@@ -120,10 +120,29 @@ test('the hourly check emails a person once a day at their hour, then follows th
   assert.ok(log.slice(1).every((row) => row[5] === 'owner@example.com'));
 });
 
-test('if a run is missed, the next hourly run still sends the day\'s email', () => {
-  const b = backendAt('2026-10-28T16:40:00Z');   // 10:40 in Costa Rica: 07:00, 08:00 and 09:00 runs were missed
-  addRow(b, { hour: 7 });
+test('a check a few minutes late still sends; with no check in the 30 minutes after, that day is skipped', () => {
+  const late = backendAt('2026-10-28T13:20:00Z');   // 07:20 in Costa Rica, 20 minutes after 07:00
+  addRow(late, { hour: 7 });
+  assert.equal(late.alertCheckJob().sent, 1);
+
+  const tooLate = backendAt('2026-10-28T13:40:00Z');   // 07:40: the 07:00 email is not sent this late
+  addRow(tooLate, { hour: 7 });
+  assert.equal(tooLate.alertCheckJob().due, 0);
+  const evening = backendAt('2026-10-29T00:20:00Z', tooLate.__dump());   // 18:20, e.g. after new data was pasted
+  assert.equal(evening.alertCheckJob().due, 0, 'no surprise email hours later');
+  assert.equal(evening.__sentEmails.length + tooLate.__sentEmails.length, 0);
+
+  const nextMorning = backendAt('2026-10-29T13:05:00Z', evening.__dump());
+  assert.equal(nextMorning.alertCheckJob().sent, 1, 'the next day goes out as normal');
+});
+
+test('a time just before midnight: the check after midnight still counts for that day, once', () => {
+  const b = backendAt('2026-10-29T05:55:00Z');   // 23:55 on 28 Oct in Costa Rica
+  addRow(b, { hour: 23, minute: 50 });
   assert.equal(b.alertCheckJob().sent, 1);
+  assert.equal(b.__dump().AlertRecipients[1][11], '2026-10-28', 'counted as the 28th');
+  const afterMidnight = backendAt('2026-10-29T06:10:00Z', b.__dump());   // 00:10 on the 29th
+  assert.equal(afterMidnight.alertCheckJob().due, 0, 'not sent twice');
 });
 
 test('time zones: a person in Madrid gets theirs at 08:00 Madrid time', () => {
@@ -136,10 +155,10 @@ test('time zones: a person in Madrid gets theirs at 08:00 Madrid time', () => {
 
 test('frequencies: every day, weekdays only, once a week', () => {
   const saturday = backendAt('2026-10-31T14:00:00Z');   // Saturday 08:00 in Costa Rica
-  addRow(saturday, { email: 'daily@example.com' });
-  addRow(saturday, { email: 'weekdays@example.com', frequency: 'weekdays' });
-  addRow(saturday, { email: 'saturdays@example.com', frequency: 'weekly', weekday: 6 });
-  addRow(saturday, { email: 'mondays@example.com', frequency: 'weekly', weekday: 1 });
+  addRow(saturday, { email: 'daily@example.com', hour: 8 });
+  addRow(saturday, { email: 'weekdays@example.com', hour: 8, frequency: 'weekdays' });
+  addRow(saturday, { email: 'saturdays@example.com', hour: 8, frequency: 'weekly', weekday: 6 });
+  addRow(saturday, { email: 'mondays@example.com', hour: 8, frequency: 'weekly', weekday: 1 });
   saturday.alertCheckJob();
   assert.deepEqual(sentTo(saturday).sort(), ['daily@example.com', 'saturdays@example.com']);
 

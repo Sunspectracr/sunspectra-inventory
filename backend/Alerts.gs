@@ -13,14 +13,17 @@
  *   dailyAlertJob()       old single daily email, replaced by alertCheckJob. Kept (doing nothing)
  *                         because an old trigger may still call it.
  *
- * Who is due: today is one of their days (every day / Monday-Friday / their weekly day), the
- * clock where they are has reached their time, and they have not had today's email yet. So if
- * Google skips or delays a run, the next run still sends it, and nobody gets it twice in a day.
+ * Who is due: the clock where they are is between their time and 30 minutes after it, that day
+ * is one of their days (every day / Monday-Friday / their weekly day), and they have not had that
+ * day's email yet. A check that runs late by a few minutes still sends; if Google runs no check at
+ * all in those 30 minutes, that day's email is skipped rather than arriving at an unexpected hour.
+ * Nobody gets it twice in a day.
  */
 
 var ALERT_REPEAT_DAYS = 3;          // don't repeat the same product to the same person within 3 days...
 var ALERT_STATUSES = ['OUT', 'REORDER NOW', 'LOW'];
 var ALERT_RANK = { 'OUT': 0, 'REORDER NOW': 1, 'LOW': 2 }; // ...unless it got worse (lower rank)
+var ALERT_WINDOW_MINUTES = 30;      // an email may go out up to 30 minutes after the chosen time
 
 function alertCheckJob() {
   var lock = LockService.getScriptLock();
@@ -43,8 +46,8 @@ function alertCheckJob() {
         sendAlert_(r, { today: candidates.today, items: items }, settings);
         sent++;
       }
-      // Marked as done for today even when there was nothing new, so it is checked once a day.
-      r.last_sent = localParts_(now, r.timezone).date;
+      // Marked as done for that day even when there was nothing new, so it is checked once a day.
+      r.last_sent = dueDate_(r, now);
       r.updated_at = nowISO_();
       updateRow_('AlertRecipients', r);
     });
@@ -129,11 +132,26 @@ function isScheduledDay_(recipient, weekday) {
   return true; // daily
 }
 
-function isDue_(recipient, now) {
+/**
+ * The date whose email is due right now, or '' when nothing is due. Usually today; for a time just
+ * before midnight (e.g. 23:50) a check a few minutes after midnight still belongs to yesterday.
+ */
+function dueDate_(recipient, now) {
   var local = localParts_(now, recipient.timezone || DEFAULT_ALERT_TZ);
-  return isScheduledDay_(recipient, local.weekday) &&
-    local.minutes >= chosenMinutes_(recipient) &&
-    recipient.last_sent !== local.date;
+  var late = (local.minutes - chosenMinutes_(recipient) + 1440) % 1440;   // minutes since their time
+  if (late >= ALERT_WINDOW_MINUTES) return '';
+  var date = local.date;
+  var weekday = local.weekday;
+  if (local.minutes < chosenMinutes_(recipient)) {   // the window started yesterday
+    date = addDays(local.date, -1);
+    weekday = weekday === 1 ? 7 : weekday - 1;
+  }
+  if (!isScheduledDay_(recipient, weekday) || recipient.last_sent === date) return '';
+  return date;
+}
+
+function isDue_(recipient, now) {
+  return dueDate_(recipient, now) !== '';
 }
 
 /** Every active product that is OUT, REORDER NOW or LOW, most urgent first. */
