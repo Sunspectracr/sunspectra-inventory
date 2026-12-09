@@ -281,8 +281,15 @@ const histFilters = { from: '', to: '', sku: '', type: '', channel: '', customer
 
 async function renderHistory(container) {
   const boot = await getBootstrap();
-  const fromUrl = hashParams().get('sku');
-  if (fromUrl) histFilters.sku = fromUrl.toUpperCase();
+  // Links from the dashboard and product pages set the filters (?sku=, ?from=&to=&type=&channel=).
+  const url = hashParams();
+  if ([...url.keys()].length) {
+    if (url.has('from') || url.has('to') || url.has('type') || url.has('channel')) Object.assign(histFilters, { from: '', to: '', sku: '', type: '', channel: '', customer: '' });
+    if (url.get('sku')) histFilters.sku = url.get('sku').toUpperCase();
+    ['from', 'to'].forEach((key) => { if (/^\d{4}-\d{2}-\d{2}$/.test(url.get(key) || '')) histFilters[key] = url.get(key); });
+    if (TYPES.includes(url.get('type'))) histFilters.type = url.get('type');
+    if (CHANNELS.includes(url.get('channel'))) histFilters.channel = url.get('channel');
+  }
 
   const productOptions = boot.products.slice().sort((a, b) => productLabel(a).localeCompare(productLabel(b))).map((p) => [p.sku, `${p.sku} — ${productLabel(p)}`]);
   container.innerHTML = `

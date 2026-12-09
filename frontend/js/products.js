@@ -3,7 +3,7 @@ import { getBootstrap, write, call } from './api.js';
 import { t } from './i18n.js';
 import {
   esc, money, num, fmtDate, toast, withLoading, errorBox, openDialog, closeDialog,
-  confirmDialog, summaryMap, optionsHtml, statusBadge, coverText, drawChart, addDays, productLabel, productMatches
+  confirmDialog, summaryMap, optionsHtml, statusBadge, coverText, drawChart, addDays, productLabel, productMatches, hashParams
 } from './utils.js';
 import { COLOR } from './theme.js';
 
@@ -15,6 +15,8 @@ const filters = { search: '', category: '', showInactive: false };
 
 export async function render(container, params) {
   if (params.sku) return renderDetail(container, params.sku);
+  const fromUrl = hashParams().get('category');   // e.g. a click on a category on the dashboard
+  if (fromUrl && CATEGORIES.includes(fromUrl)) filters.category = fromUrl;
   const boot = await getBootstrap();
   container.innerHTML = `
     <div class="page-head">

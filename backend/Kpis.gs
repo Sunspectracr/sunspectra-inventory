@@ -18,8 +18,9 @@
  */
 
 var KPI_PERIODS = [30, 90, 365];
-var KPI_CACHE_PREFIX = 'kpis_v2_';
+var KPI_CACHE_PREFIX = 'kpis_v3_';
 var KPI_MONTHS = 12;            // how many months of trend to send
+var KPI_WEEKS = 26;             // how many weeks of trend to send (Monday to Sunday)
 var SLOW_MOVER_DAYS = 60;       // in stock but no sale for this many days
 var COVER_WINDOW_DAYS = 90;     // trend of days of cover uses the average sales of the last 90 days
 var OVERSTOCK_FACTOR = 3;       // overstock = more than 3 x the product's target days of cover
@@ -191,7 +192,7 @@ function computeKpis(products, movements, counts, today, days) {
     .slice(0, 5)
     .map(function (r) { delete r.name; return r; });
 
-  var out = { days: days, today: today, since: since, top: top, bottom: bottom, months: kpiMonthly_(ctx) };
+  var out = { days: days, today: today, since: since, top: top, bottom: bottom, months: kpiMonthly_(ctx), weeks: kpiWeekly_(ctx) };
   for (var key in current) if (key !== 'sku_units') out[key] = current[key];
   out.prev = {
     units: before.units, revenue: before.revenue, margin: before.margin, margin_pct: before.margin_pct,
@@ -267,7 +268,7 @@ function kpiBucket_(map, key) {
 /** Raw totals for dates after `from` up to and including `to`. */
 function kpiPeriod_(ctx, from, to) {
   var r = {
-    units: 0, revenue: 0, cogs: 0, by_channel: {}, by_category: {}, by_sku: {}, kit_units: 0, kit_revenue: 0,
+    units: 0, revenue: 0, cogs: 0, by_channel: {}, by_category: {}, by_sku: {}, channel_sku: {}, kit_units: 0, kit_revenue: 0,
     biz_revenue: 0, biz_no_customer: 0, customers: {}, orders: {},
     produced: 0, received: 0, damaged: 0, expired: 0, samples: 0, damaged_cost: 0, expired_cost: 0, sample_cost: 0,
     count_lines: 0, count_exact: 0, count_abs: 0, count_system: 0, short_units: 0, over_units: 0,
@@ -279,6 +280,9 @@ function kpiPeriod_(ctx, from, to) {
     r.units += s.units; r.revenue += s.revenue; r.cogs += s.cogs;
     [kpiBucket_(r.by_channel, s.channel), kpiBucket_(r.by_category, s.category || '-'), kpiBucket_(r.by_sku, s.sku)]
       .forEach(function (b) { b.units += s.units; b.revenue += s.revenue; b.cogs += s.cogs; });
+    var perChannel = r.channel_sku[s.channel] || (r.channel_sku[s.channel] = {});
+    var cs = kpiBucket_(perChannel, s.sku);
+    cs.units += s.units; cs.revenue += s.revenue; cs.cogs += s.cogs;
     if (s.category === 'Kit') { r.kit_units += s.units; r.kit_revenue += s.revenue; }
 
     if (BUSINESS_CHANNELS.indexOf(s.channel) !== -1) {
@@ -388,6 +392,17 @@ function kpiSummarize_(r) {
     by_category: categoryRows,
     by_sku: skuRows,
     sku_units: skuUnits,
+    // Best sellers inside each channel (for clicking a channel on the dashboard).
+    channel_sku: (function () {
+      var out = {};
+      Object.keys(r.channel_sku).forEach(function (ch) {
+        out[ch] = Object.keys(r.channel_sku[ch]).map(function (sku) {
+          var b = r.channel_sku[ch][sku];
+          return { sku: sku, units: b.units, revenue: kpiRound_(b.revenue, 2) };
+        }).sort(function (a, b) { return b.units - a.units; }).slice(0, 10);
+      });
+      return out;
+    })(),
     biz: {
       orders: bizOrders,
       avg_units: bizOrders ? kpiRound_(bizUnits / bizOrders, 1) : null,
@@ -460,7 +475,7 @@ function kpiMonthly_(ctx) {
     var covered = daysBetween(ctx.firstDate > month + '-01' ? ctx.firstDate : month + '-01', ctx.today < monthEnd ? ctx.today : monthEnd) + 1;
     return (rows[month] = {
       month: month, partial: covered < Number(monthEnd.slice(8, 10)), units: 0, revenue: 0, margin: 0, by_channel: {}, revenue_by_channel: {},
-      by_category: {}, by_sku: {}, kit_revenue: 0, kit_units: 0,
+      by_category: {}, by_sku: {}, sku_all: {}, produced_by_sku: {}, kit_revenue: 0, kit_units: 0,
       biz_orders: 0, biz_units: 0, biz_revenue: 0, top3_share: null,
       produced: 0, received: 0, damaged: 0, expired: 0, samples: 0,
       counts: { lines: 0, exact: 0, abs: 0, system: 0, short_value: 0 },
@@ -480,6 +495,7 @@ function kpiMonthly_(ctx) {
     row.revenue_by_channel[s.channel] = (row.revenue_by_channel[s.channel] || 0) + s.revenue;
     row.by_category[s.category || '-'] = (row.by_category[s.category || '-'] || 0) + s.units;
     row.by_sku[s.sku] = (row.by_sku[s.sku] || 0) + s.units;
+    row.sku_all[s.sku] = (row.sku_all[s.sku] || 0) + s.units;
     if (s.category === 'Kit') { row.kit_units += s.units; row.kit_revenue += s.revenue; }
     if (BUSINESS_CHANNELS.indexOf(s.channel) !== -1) {
       row.biz_units += s.units;
@@ -505,6 +521,7 @@ function kpiMonthly_(ctx) {
     if (!row) return;
     if (f.type === 'PRODUCTION') row.produced += f.units;
     else if (f.type === 'RESTOCK') row.received += f.units;
+    if (f.type === 'PRODUCTION' || f.type === 'RESTOCK') row.produced_by_sku[f.sku] = (row.produced_by_sku[f.sku] || 0) + f.units;
     else if (f.type === 'DAMAGED') row.damaged += f.units;
     else if (f.type === 'EXPIRED') row.expired += f.units;
     else if (f.type === 'SAMPLE') row.samples += f.units;
@@ -545,6 +562,68 @@ function kpiMonthly_(ctx) {
     row.biz_revenue = kpiRound_(row.biz_revenue, 2);
     Object.keys(row.revenue_by_channel).forEach(function (ch) { row.revenue_by_channel[ch] = kpiRound_(row.revenue_by_channel[ch], 2); });
     row.counts.short_value = kpiRound_(row.counts.short_value, 2);
+  });
+  return list;
+}
+
+// ================================================================ trend by week
+
+/** Monday of the week that contains an ISO date. */
+function kpiWeekStart_(iso) {
+  var d = new Date(iso + 'T00:00:00Z');
+  var back = (d.getUTCDay() + 6) % 7;
+  return addDays(iso, -back);
+}
+
+/**
+ * The last KPI_WEEKS weeks (Monday to Sunday, oldest first, the current week last), without weeks
+ * before the first movement. Same sales numbers as a month row, plus production and losses.
+ */
+function kpiWeekly_(ctx) {
+  if (!ctx.firstDate) return [];
+  var current = kpiWeekStart_(ctx.today);
+  var firstWeek = kpiWeekStart_(ctx.firstDate);
+  var rows = {};
+  var list = [];
+  for (var i = KPI_WEEKS - 1; i >= 0; i--) {
+    var week = addDays(current, -7 * i);
+    if (week < firstWeek) continue;
+    var row = {
+      week: week, end: addDays(week, 6),
+      partial: week === current || week < ctx.firstDate,   // still in progress, or data starts mid-week
+      units: 0, revenue: 0, margin: 0, by_channel: {}, by_category: {}, sku_all: {}, produced_by_sku: {},
+      produced: 0, received: 0, damaged: 0, expired: 0, samples: 0
+    };
+    rows[week] = row;
+    list.push(row);
+  }
+  if (!list.length) return [];
+  var from = list[0].week;
+  ctx.sales.forEach(function (s) {
+    if (s.date < from) return;
+    var row = rows[kpiWeekStart_(s.date)];
+    if (!row) return;
+    row.units += s.units;
+    row.revenue += s.revenue;
+    row.margin += s.revenue - s.cogs;
+    row.by_channel[s.channel] = (row.by_channel[s.channel] || 0) + s.units;
+    row.by_category[s.category || '-'] = (row.by_category[s.category || '-'] || 0) + s.units;
+    row.sku_all[s.sku] = (row.sku_all[s.sku] || 0) + s.units;
+  });
+  ctx.flows.forEach(function (f) {
+    if (f.date < from) return;
+    var row = rows[kpiWeekStart_(f.date)];
+    if (!row) return;
+    if (f.type === 'PRODUCTION') row.produced += f.units;
+    else if (f.type === 'RESTOCK') row.received += f.units;
+    else if (f.type === 'DAMAGED') row.damaged += f.units;
+    else if (f.type === 'EXPIRED') row.expired += f.units;
+    else if (f.type === 'SAMPLE') row.samples += f.units;
+    if (f.type === 'PRODUCTION' || f.type === 'RESTOCK') row.produced_by_sku[f.sku] = (row.produced_by_sku[f.sku] || 0) + f.units;
+  });
+  list.forEach(function (row) {
+    row.revenue = kpiRound_(row.revenue, 2);
+    row.margin = kpiRound_(row.margin, 2);
   });
   return list;
 }

@@ -254,3 +254,25 @@ test('getKpis API: validates the period, is included in sample data, and refresh
   const after = api('getKpis', { days: 90 }).data;
   assert.equal(after.units, before.units + 3, 'cache is cleared by a write');
 });
+
+test('weekly trend: Monday to Sunday weeks with sales, production and per-product numbers', () => {
+  const b = loadBackend();
+  const products = [{ sku: 'A', category: 'Lip Balm', retail_price: 10, wholesale_price: 6, unit_cost: 2, active: true }];
+  const mv = (date, type, qty, channel = 'B2C') => ({ movement_id: date + type + qty, date, sku: 'A', type, qty, channel, customer: '', reference: '', reverses_id: '' });
+  const movements = [
+    mv('2026-10-01', 'OPENING', 100, 'INTERNAL'),
+    mv('2026-10-12', 'SALE', -3),          // Monday
+    mv('2026-10-18', 'SALE', -2, 'B2B'),   // Sunday, same week
+    mv('2026-10-19', 'SALE', -4),          // next Monday
+    mv('2026-10-20', 'PRODUCTION', 50, 'INTERNAL')
+  ];
+  const k = plain(b.computeKpis(products, movements, [], '2026-10-21', 30));
+  const wk = Object.fromEntries(k.weeks.map((w) => [w.week, w]));
+  assert.equal(k.weeks[0].week, '2026-09-28', 'starts with the week of the first movement');
+  assert.equal(k.weeks[0].partial, true);
+  assert.deepEqual([wk['2026-10-12'].units, wk['2026-10-12'].revenue, wk['2026-10-12'].by_channel], [5, 42, { B2C: 3, B2B: 2 }]);
+  assert.deepEqual([wk['2026-10-19'].units, wk['2026-10-19'].produced, wk['2026-10-19'].partial], [4, 50, true]);
+  assert.deepEqual(wk['2026-10-19'].produced_by_sku, { A: 50 });
+  assert.deepEqual(k.months.find((m) => m.month === '2026-10').sku_all, { A: 9 });
+  assert.deepEqual(k.channel_sku.B2B, [{ sku: 'A', units: 2, revenue: 12 }]);
+});

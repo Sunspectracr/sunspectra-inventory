@@ -172,10 +172,12 @@ export function coverText(row) {
  * One KPI tile. `value` and `sub` lines are plain text (escaped here); `delta` and `spark` are
  * ready-made HTML from deltaBadge() / sparkSlot() / sparkline().
  */
-export function tile({ label, value, sub = [], cls = '', delta = '', spark = '' }) {
-  return `<div class="kpi ${cls}"><div class="label">${esc(label)}</div>
+export function tile({ label, value, sub = [], cls = '', delta = '', spark = '', href = '' }) {
+  // With href the whole tile is a link (to another page, or to a card further down).
+  const tag = href ? 'a' : 'div';
+  return `<${tag} class="kpi ${cls}${href ? ' link' : ''}"${href ? ` href="${esc(href)}"` : ''}><div class="label">${esc(label)}${href ? ' <span aria-hidden="true">›</span>' : ''}</div>
     <div class="value">${esc(value)}</div>${delta ? `<div class="delta-row">${delta}</div>` : ''}
-    ${sub.filter(Boolean).map((line) => `<div class="sub">${esc(line)}</div>`).join('')}${spark && !spark.includes('spark-slot') ? `<div class="spark-slot">${spark}</div>` : spark}</div>`;
+    ${sub.filter(Boolean).map((line) => `<div class="sub">${esc(line)}</div>`).join('')}${spark && !spark.includes('spark-slot') ? `<div class="spark-slot">${spark}</div>` : spark}</${tag}>`;
 }
 
 /** An empty spot in a tile that addSparklines() fills in once the monthly numbers arrive. */

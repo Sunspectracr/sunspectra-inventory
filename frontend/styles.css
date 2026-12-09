@@ -223,7 +223,8 @@ dialog .dialog-foot { padding: .75rem 1.25rem 1rem; display: flex; justify-conte
 .delta.good { color: var(--ok); }
 .delta.bad { color: var(--danger); }
 .delta.flat { color: var(--text-muted); font-weight: 500; }
-.kpis.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.kpis.wide { grid-template-columns: repeat(var(--tile-cols, auto-fit), minmax(min(100%, 160px), 1fr)); }
+/* --tile-cols is set by dashboard.js so the rows come out even (6 tiles: 3 + 3, not 5 + 1). */
 .toggle-group { display: inline-flex; border: 1px solid var(--brand); border-radius: 8px; overflow: hidden; margin: 0 0 .75rem; }
 .toggle-group button { border: none; border-radius: 0; background: #fff; color: var(--brand); min-height: 36px; }
 .toggle-group button[aria-pressed=true] { background: var(--brand); color: #fff; }
@@ -238,9 +239,17 @@ details.how li { margin: .3rem 0; }
 .table-wrap table.compact th, .table-wrap table.compact td { padding: .4rem .5rem; }
 
 /* Dashboard card grids: two wide columns for tables and charts, three for the small trend charts. */
-.dash-grid { display: grid; gap: 1rem; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); margin-top: 1rem; }
-.dash-grid.trio { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin: 0 0 1rem; }
-.dash-grid > .card + .card { margin-top: 0; }
+/* Cards flow into columns like a newspaper, so a short card never leaves a tall empty gap beside it. */
+.dash-grid { columns: 2 430px; column-gap: 1rem; margin-top: 1rem; }
+.dash-grid > .card, .dash-grid > details { break-inside: avoid; margin: 0 0 1rem; display: block; width: 100%; }
+.dash-grid.trio { columns: 3 300px; margin: 0; }
+.view-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; margin-bottom: .75rem; }
+.view-bar .toggle-group { margin: 0; }
+a.kpi.link:hover, a.kpi.link:focus-visible { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
+a.kpi.link .label span { color: var(--brand); }
+.drill { border-left: 4px solid var(--accent); }
+.drill-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.drill h3 { margin: .5rem 0 .35rem; }
 
 /* ---------- Settings: alert recipients ---------- */
 .email-list { list-style: none; padding: 0; margin: .25rem 0 1rem; display: grid; gap: .5rem; }
