@@ -231,6 +231,29 @@ export function deltaBadge(current, previous, { good = 'up', mode = 'pct' } = {}
   return `<span class="delta ${cls}">${up ? '▲' : '▼'} ${label}</span>`;
 }
 
+// ---- Product names ----
+
+/** How a product is shown everywhere: "Sport Mineral Stick K1V · 80 g", "Lip Balm Coral · 12 g · SPF 30". */
+export function productLabel(p) {
+  if (!p) return '';
+  let label = (p.name || p.sku) + (p.variant ? ' ' + p.variant : '');
+  if (p.size) label += ` · ${p.size}${p.size_unit ? ' ' + p.size_unit : ''}`;
+  if (p.spf) label += ` · SPF ${p.spf}`;
+  return label;
+}
+
+/** Everything a search box should match for a product: SKU, name, shade, size, SPF, description, category. */
+export function productSearchText(p) {
+  return [p.sku, p.name, p.variant, p.description, p.category, productLabel(p),
+    p.size ? `${p.size}${p.size_unit}` : '', p.spf ? `spf${p.spf} spf ${p.spf}` : ''].join(' ').toLowerCase();
+}
+
+/** True when every word typed appears somewhere in the product (so "stick k1v" and "spf 30 coral" work). */
+export function productMatches(p, query) {
+  const text = productSearchText(p);
+  return String(query || '').toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word));
+}
+
 /** Lookup helpers for bootstrap data. */
 export function productMap(boot) {
   return Object.fromEntries(boot.products.map((p) => [p.sku, p]));

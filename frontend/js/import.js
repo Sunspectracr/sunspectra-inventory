@@ -2,10 +2,10 @@
 // Steps: pick a file -> map unknown product names to SKUs -> preview with errors -> import in batches.
 import { getBootstrap, call, write, invalidateBootstrap } from './api.js';
 import { t } from './i18n.js';
-import { esc, num, toast, withLoading, errorBox, optionsHtml } from './utils.js';
+import { esc, num, toast, withLoading, errorBox, optionsHtml, productLabel } from './utils.js';
 
 const KINDS = {
-  products: { template: 'templates/products.csv', columns: ['sku', 'name', 'category', 'unit', 'unit_cost', 'retail_price', 'wholesale_price', 'supplier_id', 'lead_time_days', 'min_order_qty', 'safety_stock_override', 'reorder_point_override', 'target_cover_days'] },
+  products: { template: 'templates/products.csv', columns: ['sku', 'name', 'category', 'unit', 'unit_cost', 'retail_price', 'wholesale_price', 'supplier_id', 'lead_time_days', 'min_order_qty', 'safety_stock_override', 'reorder_point_override', 'target_cover_days', 'size', 'size_unit', 'spf', 'variant', 'description'] },
   opening: { template: 'templates/opening_stock.csv', columns: ['date', 'sku', 'product_name', 'qty'] },
   movements: { template: 'templates/movements.csv', columns: ['date', 'sku', 'product_name', 'type', 'qty', 'channel', 'customer', 'reference', 'note'] }
 };
@@ -80,8 +80,8 @@ function mappingList() {
 }
 
 function drawSteps(el, boot) {
-  const products = boot.products.slice().sort((a, b) => a.name.localeCompare(b.name));
-  const productOptions = products.map((p) => [p.sku, `${p.sku} — ${p.name}`]);
+  const products = boot.products.slice().sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
+  const productOptions = products.map((p) => [p.sku, `${p.sku} — ${productLabel(p)}`]);
   const errorsByRow = new Map(state.errors.map((e) => [e.row, e.messages]));
   const needsMapping = state.unknown.length > 0;
   const columns = KINDS[state.kind].columns.filter((c) => state.rows.some((r) => r[c] !== undefined && r[c] !== ''));

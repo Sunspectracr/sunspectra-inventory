@@ -7,6 +7,7 @@
 var CATEGORIES = ['Sunscreen', 'Sunscreen Stick', 'Tinted Sunscreen', 'Lip Balm', 'Makeup',
   'Skincare', 'Kit', 'Accessory'];
 var UNITS = ['unit', 'ml', 'g'];
+var SIZE_UNITS = ['g', 'ml'];
 
 /**
  * Creates a product (payload.is_new = true) or updates an existing one.
@@ -64,13 +65,22 @@ function cleanProduct_(p, sku) {
   var safety = optionalNumber_(p.safety_stock_override, 'Safety stock override', errors);
   var reorder = optionalNumber_(p.reorder_point_override, 'Reorder point override', errors);
 
+  var size = optionalNumber_(p.size, 'Size', errors);
+  var sizeUnit = String(p.size_unit || '').trim().toLowerCase();
+  if (size !== null && SIZE_UNITS.indexOf(sizeUnit) === -1) errors.push('Choose g or ml for the size.');
+  if (size === null) sizeUnit = '';
+  var spf = optionalNumber_(p.spf, 'SPF', errors);
+  if (spf !== null && (spf > 100 || Math.floor(spf) !== spf)) errors.push('SPF must be a whole number up to 100.');
+
   if (errors.length) throw userError_(errors.join(' '), { fields: errors });
   return {
     sku: sku, name: name, category: p.category, unit: unit,
     unit_cost: unitCost, retail_price: retail, wholesale_price: wholesale,
     supplier_id: String(p.supplier_id || ''), lead_time_days: lead, min_order_qty: moq,
     safety_stock_override: safety, reorder_point_override: reorder,
-    target_cover_days: cover
+    target_cover_days: cover,
+    size: size, size_unit: sizeUnit, spf: spf,
+    variant: String(p.variant || '').trim(), description: String(p.description || '').trim()
   };
 }
 
@@ -157,4 +167,61 @@ function updateSettings_(payload) {
   });
   appendRows_('Settings', toAdd);
   return { settings: getSettings_() };
+}
+
+// ------------------------------------------------------------------ one-time split of old names
+
+/**
+ * Older product names had the size, SPF and shade written in them ("Lip Balm Coral SPF30 12 g").
+ * The first time the app loads after this update, those parts move into their own columns
+ * (only for products whose new columns are still empty), then a setting records that it was done.
+ */
+function splitProductNamesOnce_() {
+  if (String(getSettings_().product_fields_split).toUpperCase() === 'TRUE') return 0;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return 0;
+  try {
+    var settingRows = readTable_('Settings');
+    var flag = settingRows.filter(function (r) { return r.key === 'product_fields_split'; })[0];
+    if (flag && String(flag.value).toUpperCase() === 'TRUE') return 0;
+    var changed = 0;
+    readTable_('Products').forEach(function (p) {
+      if (p.size !== null || p.spf !== null || p.variant || p.description) return;
+      var parts = splitProductName_(p.name);
+      if (parts.name === p.name) return;
+      p.name = parts.name; p.size = parts.size; p.size_unit = parts.size_unit; p.spf = parts.spf;
+      p.variant = parts.variant; p.description = parts.description; p.updated_at = nowISO_();
+      updateRow_('Products', p);
+      changed++;
+    });
+    if (flag) { flag.value = 'TRUE'; updateRow_('Settings', flag); }
+    else appendRows_('Settings', [{ key: 'product_fields_split', value: 'TRUE' }]);
+    clearCache_();
+    return changed;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** "Sport Mineral Stick 80 g Shade K1V" -> name Sport Mineral Stick, size 80 g, variant K1V. */
+function splitProductName_(fullName) {
+  var n = String(fullName || '');
+  var out = { size: null, size_unit: '', spf: null, variant: '', description: '' };
+  var m = n.match(/\b(\d+(?:\.\d+)?)\s*(ml|g)\b/i);
+  if (m) { out.size = Number(m[1]); out.size_unit = m[2].toLowerCase(); n = n.replace(m[0], ' '); }
+  m = n.match(/\bSPF\s?(\d+)\b/i);
+  if (m) { out.spf = Number(m[1]); n = n.replace(m[0], ' '); }
+  m = n.match(/\bShade\s+([A-Z0-9]+)\b/);
+  if (m) { out.variant = m[1]; n = n.replace(m[0], ' '); }
+  if (!out.variant) { m = n.match(/\b(Transparent|K1V|L1V|M1V)\b/); if (m) { out.variant = m[1]; n = n.replace(m[0], ' '); } }
+  m = n.match(/\(([^)]*)\)/);
+  if (m) {
+    var inside = m[1].trim();
+    var skin = { 'combination-oily': 'Combination-oily', 'normal-dry': 'Normal-dry' }[inside.toLowerCase()];
+    if (skin && !out.variant) out.variant = skin;
+    else out.description = inside.charAt(0).toUpperCase() + inside.slice(1);
+    n = n.replace(m[0], ' ');
+  }
+  out.name = n.replace(/\s+/g, ' ').trim() || String(fullName);
+  return out;
 }

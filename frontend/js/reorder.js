@@ -1,7 +1,7 @@
 // reorder.js: what to order now, how much, by when, and from whom. Exports to CSV for suppliers.
 import { getBootstrap } from './api.js';
 import { t } from './i18n.js';
-import { esc, money, num, fmtDate, todayISO, productMap, statusBadge, downloadCSV, withLoading } from './utils.js';
+import { esc, money, num, fmtDate, todayISO, productMap, statusBadge, downloadCSV, withLoading, productLabel } from './utils.js';
 
 const STATUS_RANK = { 'OUT': 0, 'REORDER NOW': 1, 'LOW': 2, 'OK': 3, 'INACTIVE': 4 };
 let includeLow = false;
@@ -26,7 +26,7 @@ export async function render(container) {
     .map((r) => {
       const p = products[r.sku];
       const qty = edited[r.sku] ?? r.suggested_qty;
-      return { ...r, name: p.name, unit_cost: p.unit_cost || 0, qty, cost: qty * (p.unit_cost || 0),
+      return { ...r, name: productLabel(p), unit_cost: p.unit_cost || 0, qty, cost: qty * (p.unit_cost || 0),
         supplier: suppliers[p.supplier_id]?.name || t('ro.noSupplier'), supplier_email: suppliers[p.supplier_id]?.email || '' };
     });
 

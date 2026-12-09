@@ -3,7 +3,7 @@ import { getBootstrap, write, call } from './api.js';
 import { t } from './i18n.js';
 import {
   esc, money, num, fmtDate, toast, withLoading, errorBox, openDialog, closeDialog,
-  confirmDialog, summaryMap, optionsHtml, statusBadge, coverText, drawChart, addDays
+  confirmDialog, summaryMap, optionsHtml, statusBadge, coverText, drawChart, addDays, productLabel, productMatches
 } from './utils.js';
 import { COLOR } from './theme.js';
 
@@ -23,7 +23,7 @@ export async function render(container, params) {
     </div>
     <div class="filters">
       <div class="field"><label for="p-search">${esc(t('common.search'))}</label>
-        <input id="p-search" type="search" value="${esc(filters.search)}" placeholder="LB-CORAL, Opticks…"></div>
+        <input id="p-search" type="search" value="${esc(filters.search)}" placeholder="${esc(t('prod.searchHint'))}"></div>
       <div class="field"><label for="p-cat">${esc(t('col.category'))}</label>
         <select id="p-cat">${optionsHtml(CATEGORIES.map((c) => [c, c]), filters.category, t('common.all'))}</select></div>
       <label class="check"><input type="checkbox" id="p-inactive" ${filters.showInactive ? 'checked' : ''}> ${esc(t('prod.showInactive'))}</label>
@@ -45,13 +45,14 @@ function drawTable(el, boot) {
   const rows = boot.products.filter((p) =>
     (filters.showInactive || p.active) &&
     (!filters.category || p.category === filters.category) &&
-    (!q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
-  ).sort((a, b) => a.name.localeCompare(b.name));
+    (!q || productMatches(p, q))
+  ).sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
 
   if (!rows.length) { el.innerHTML = `<div class="empty">${esc(t('common.none'))}</div>`; return; }
   el.innerHTML = `<table>
     <thead><tr>
       <th>${esc(t('col.product'))}</th><th>${esc(t('col.category'))}</th>
+      <th class="num">${esc(t('col.size'))}</th><th class="num">${esc(t('col.spf'))}</th><th>${esc(t('col.variant'))}</th>
       <th class="num">${esc(t('col.onHand'))}</th><th class="num">${esc(t('col.price'))}</th>
       <th class="num">${esc(t('col.cost'))}</th><th class="num">${esc(t('col.leadTime'))}</th>
       <th>${esc(t('col.supplier'))}</th><th></th>
@@ -59,8 +60,11 @@ function drawTable(el, boot) {
     <tbody>${rows.map((p) => `
       <tr class="${p.active ? '' : 'inactive'}">
         <td><a href="#/products/${encodeURIComponent(p.sku)}">${esc(p.name)}</a>
-          <div class="muted small">${esc(p.sku)}${p.active ? '' : ` · <span class="badge neutral">${esc(t('prod.inactive'))}</span>`}</div></td>
+          <div class="muted small">${esc(p.sku)}${p.description ? ' · ' + esc(p.description) : ''}${p.active ? '' : ` · <span class="badge neutral">${esc(t('prod.inactive'))}</span>`}</div></td>
         <td>${esc(p.category)}</td>
+        <td class="num">${p.size ? esc(`${p.size} ${p.size_unit}`) : '–'}</td>
+        <td class="num">${p.spf ? esc(p.spf) : '–'}</td>
+        <td>${esc(p.variant || '–')}</td>
         <td class="num">${num(summary[p.sku]?.on_hand)}</td>
         <td class="num">${money(p.retail_price)}</td>
         <td class="num">${money(p.unit_cost)}</td>
@@ -87,7 +91,13 @@ export function openProductForm(product, boot, onSaved) {
   const body = `<form id="product-form" novalidate>
     <div class="form-grid">
       ${field('sku', t('prod.sku'), `<input id="sku" name="sku" value="${esc(p.sku || '')}" ${isNew ? '' : 'readonly'} autocapitalize="characters" required>`, isNew ? t('prod.skuHint') : '')}
-      ${field('name', t('prod.name'), `<input id="name" name="name" value="${esc(p.name || '')}" required>`)}
+      ${field('name', t('prod.name'), `<input id="name" name="name" value="${esc(p.name || '')}" required>`, t('prod.nameHint'))}
+      ${field('variant', t('prod.variant'), `<input id="variant" name="variant" value="${esc(p.variant || '')}" placeholder="K1V, Coral, Combination-oily…">`)}
+      <div class="field"><label for="size">${esc(t('prod.size'))}</label>
+        <div class="inline-form" style="flex-wrap:nowrap"><input id="size" name="size" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.size ?? '')}" style="flex:1">
+        <select id="size_unit" name="size_unit" style="width:90px" aria-label="${esc(t('prod.sizeUnit'))}">${optionsHtml([['g', 'g'], ['ml', 'ml']], p.size_unit || 'g')}</select></div></div>
+      ${field('spf', t('prod.spf'), `<input id="spf" name="spf" type="number" inputmode="numeric" min="0" max="100" step="1" value="${esc(p.spf ?? '')}">`)}
+      ${field('description', t('prod.description'), `<input id="description" name="description" value="${esc(p.description || '')}" placeholder="Compact, Promo…">`)}
       ${field('category', t('prod.category'), `<select id="category" name="category" required>${optionsHtml(CATEGORIES.map((c) => [c, c]), p.category, '—')}</select>`)}
       ${field('unit', t('prod.unit'), `<select id="unit" name="unit">${optionsHtml(UNITS.map((u) => [u, u]), p.unit)}</select>`)}
       ${field('unit_cost', t('prod.unitCost'), numInput('unit_cost', p.unit_cost))}
@@ -138,7 +148,7 @@ export function openProductForm(product, boot, onSaved) {
   dlg.querySelector('#toggle-active')?.addEventListener('click', async (e) => {
     const button = e.currentTarget;
     if (p.active) {
-      const ok = await confirmDialog(t('prod.deactivate'), `<p>${esc(t('prod.deactivateConfirm', { name: p.name }))}</p>`, t('prod.deactivate'));
+      const ok = await confirmDialog(t('prod.deactivate'), `<p>${esc(t('prod.deactivateConfirm', { name: productLabel(p) }))}</p>`, t('prod.deactivate'));
       if (!ok) return;
     }
     await withLoading(button, async () => {
@@ -166,7 +176,7 @@ async function renderDetail(container, sku) {
   container.innerHTML = `
     <p><a href="#/products">${esc(t('prod.back'))}</a></p>
     <div class="page-head">
-      <div><h1>${esc(p.name)}</h1>
+      <div><h1>${esc(productLabel(p))}</h1>${p.description ? `<div class="muted">${esc(p.description)}</div>` : ''}
         <div class="muted">${esc(p.sku)} · ${esc(p.category)}${p.active ? '' : ` · <span class="badge neutral">${esc(t('prod.inactive'))}</span>`}</div></div>
       <div class="actions-row">
         <a class="btn secondary" href="#/history?sku=${encodeURIComponent(p.sku)}">${esc(t('nav.history'))}</a>

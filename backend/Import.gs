@@ -51,9 +51,14 @@ function importRows_(payload, ctx) {
 function makeNameResolver_(products, extraMappings) {
   var bySku = {};
   var byName = {};
+  // Names are matched by the full label ("Sport Mineral Stick K1V · 80 g"), and by the short name
+  // only when no other product shares it (all four Sport Mineral Sticks are called the same).
+  var nameCount = {};
+  products.forEach(function (p) { nameCount[normalizeName_(p.name)] = (nameCount[normalizeName_(p.name)] || 0) + 1; });
   products.forEach(function (p) {
     bySku[p.sku] = p.sku;
-    byName[normalizeName_(p.name)] = p.sku;
+    byName[normalizeName_(displayName_(p))] = p.sku;
+    if (nameCount[normalizeName_(p.name)] === 1) byName[normalizeName_(p.name)] = p.sku;
   });
   readTable_('NameMap').concat(extraMappings).forEach(function (m) {
     if (bySku[String(m.sku).toUpperCase()]) byName[normalizeName_(m.source_name)] = String(m.sku).toUpperCase();

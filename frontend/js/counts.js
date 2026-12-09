@@ -1,7 +1,7 @@
 // counts.js: physical stock count sheet and count history.
 import { getBootstrap, write, call } from './api.js';
 import { t } from './i18n.js';
-import { esc, num, fmtDate, toast, withLoading, errorBox, productMap, summaryMap, confirmDialog, downloadCSV, todayISO } from './utils.js';
+import { esc, num, fmtDate, toast, withLoading, errorBox, productMap, summaryMap, confirmDialog, downloadCSV, todayISO, productLabel, productMatches } from './utils.js';
 
 // Typed quantities survive switching pages, so a half-done count isn't lost.
 const counted = {};
@@ -12,7 +12,7 @@ export async function render(container) {
   const boot = await getBootstrap();
   if (!countDate) countDate = boot.today;
   const summary = summaryMap(boot);
-  const products = boot.products.filter((p) => p.active).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+  const products = boot.products.filter((p) => p.active).sort((a, b) => a.category.localeCompare(b.category) || productLabel(a).localeCompare(productLabel(b)));
 
   container.innerHTML = `
     <div class="page-head"><div><h1>${esc(t('cnt.title'))}</h1><div class="muted">${esc(t('cnt.subtitle'))}</div></div></div>
@@ -26,11 +26,11 @@ export async function render(container) {
         <thead><tr><th>${esc(t('col.product'))}</th><th>${esc(t('col.category'))}</th><th class="num">${esc(t('cnt.system'))}</th>
           <th class="num">${esc(t('cnt.counted'))}</th><th class="num">${esc(t('cnt.variance'))}</th></tr></thead>
         <tbody>${products.map((p) => `<tr data-sku="${esc(p.sku)}">
-          <td>${esc(p.name)}<div class="muted small">${esc(p.sku)}</div></td>
+          <td>${esc(productLabel(p))}<div class="muted small">${esc(p.sku)}</div></td>
           <td class="small">${esc(p.category)}</td>
           <td class="num">${num(summary[p.sku]?.on_hand)}</td>
           <td class="num"><input type="number" min="0" step="1" inputmode="numeric" data-sku="${esc(p.sku)}" value="${esc(counted[p.sku] ?? '')}"
-            aria-label="${esc(t('cnt.counted'))}: ${esc(p.name)}" style="width:100px;text-align:right;min-height:44px;font-size:16px"></td>
+            aria-label="${esc(t('cnt.counted'))}: ${esc(productLabel(p))}" style="width:100px;text-align:right;min-height:44px;font-size:16px"></td>
           <td class="num" data-variance="${esc(p.sku)}"></td>
         </tr>`).join('')}</tbody>
       </table></div>
@@ -61,7 +61,7 @@ export async function render(container) {
     const q = search.trim().toLowerCase();
     container.querySelectorAll('tbody tr[data-sku]').forEach((tr) => {
       const p = products.find((x) => x.sku === tr.dataset.sku);
-      tr.classList.toggle('hidden', !!q && !(p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)));
+      tr.classList.toggle('hidden', !!q && !productMatches(p, q));
     });
   };
 
@@ -152,13 +152,13 @@ async function loadHistory(el, products) {
         ${productRows.length ? `<div class="table-wrap"><table>
           <thead><tr><th>${esc(t('col.product'))}</th><th class="num">${esc(t('cnt.counts'))}</th><th class="num">${esc(t('cnt.withDifference'))}</th>
             <th class="num">${esc(t('cnt.netVariance'))}</th></tr></thead>
-          <tbody>${productRows.map((r) => `<tr><td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(products[r.sku]?.name || r.sku)}</a></td>
+          <tbody>${productRows.map((r) => `<tr><td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(productLabel(products[r.sku]) || r.sku)}</a></td>
             <td class="num">${r.counts}</td><td class="num">${r.differences}</td><td class="num">${r.net > 0 ? '+' : ''}${num(r.net)}</td></tr>`).join('')}</tbody>
         </table></div>` : `<p class="msg info">${esc(t('cnt.noDifferences'))}</p>`}
       </div>
     </div>`;
   el.querySelector('#cnt-export').addEventListener('click', () => downloadCSV(`counts-${todayISO()}.csv`, counts, [
-    ['date', 'date'], ['sku', 'sku'], [(c) => products[c.sku]?.name || '', 'product'], ['system_qty', 'system_qty'],
+    ['date', 'date'], ['sku', 'sku'], [(c) => productLabel(products[c.sku]), 'product'], ['system_qty', 'system_qty'],
     ['counted_qty', 'counted_qty'], ['variance', 'variance'], ['entered_by', 'entered_by']
   ]));
 }

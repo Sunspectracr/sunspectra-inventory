@@ -7,7 +7,7 @@ import { getBootstrap, getKpis, storageGet, storageSet } from './api.js';
 import { t } from './i18n.js';
 import {
   esc, money, money0, num, pct, fmtDate, productMap, statusBadge, coverText, drawChart, errorBox, loadingHtml,
-  tile, sparkSlot, sparkline, addSparklines, deltaBadge
+  tile, sparkSlot, sparkline, addSparklines, deltaBadge, productLabel
 } from './utils.js';
 import { COLOR, PALETTE as COLORS, CHANNEL_COLORS } from './theme.js';
 
@@ -88,7 +88,7 @@ function table(head, rows, cls = 'compact') {
     <tbody>${rows.map((cells) => `<tr>${cells.map((cell, i) => `<td class="${head[i][1] ? 'num' : ''}">${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
-const link = (products, sku) => `<a href="#/products/${encodeURIComponent(sku)}">${esc(products[sku]?.name || sku)}</a><div class="muted small">${esc(sku)}</div>`;
+const link = (products, sku) => `<a href="#/products/${encodeURIComponent(sku)}">${esc(productLabel(products[sku]) || sku)}</a><div class="muted small">${esc(sku)}</div>`;
 
 /** "How these numbers are calculated": a closed box at the bottom of each tab. */
 function howBox(keys) {
@@ -201,7 +201,7 @@ function drawAttention(el, rows, products, today) {
     <tbody>${list.map((r) => {
       const overdue = r.reorder_by_date && r.reorder_by_date < today;
       return `<tr>
-        <td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(products[r.sku].name)}</a>
+        <td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(productLabel(products[r.sku]))}</a>
           <div class="muted small">${esc(r.sku)}${r.low_data ? ` · ${esc(t('fc.lowData'))}` : ''}</div></td>
         <td class="num">${num(r.on_hand)}</td>
         <td class="num">${num(r.avg_daily, 1)}</td>
@@ -425,7 +425,7 @@ function drawUnitsChart(canvas, k, products, labels) {
     const total = (key) => m.reduce((sum, x) => sum + (x[field][key] || 0), 0);
     keys.sort((a, b) => (a === '_other') - (b === '_other') || total(b) - total(a));
     datasets = keys.map((key, i) => ({
-      label: key === '_other' ? t('kpi.other') : unitsBy === 'category' ? key : (products[key]?.name || key),
+      label: key === '_other' ? t('kpi.other') : unitsBy === 'category' ? key : (productLabel(products[key]) || key),
       backgroundColor: COLORS[i % COLORS.length], data: m.map((x) => x[field][key] || 0)
     }));
   }

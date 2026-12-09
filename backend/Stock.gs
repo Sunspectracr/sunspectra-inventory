@@ -18,6 +18,7 @@ function getBootstrap_() {
 }
 
 function buildBootstrap_() {
+  splitProductNamesOnce_();
   var products = readTable_('Products').map(stripRow_);
   var movements = readTable_('Movements');
   var settings = getSettings_();

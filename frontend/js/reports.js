@@ -2,7 +2,7 @@
 // count variances. Each table can be exported to CSV.
 import { call, getBootstrap } from './api.js';
 import { t } from './i18n.js';
-import { esc, money, num, fmtDate, downloadCSV, todayISO, optionsHtml, productMap } from './utils.js';
+import { esc, money, num, fmtDate, downloadCSV, todayISO, optionsHtml, productMap, productLabel } from './utils.js';
 
 let topDays = 90;
 
@@ -44,7 +44,7 @@ export async function render(container) {
             const v = r[k];
             const text = f ? f(v) : v;
             const cls = f === num || f === money ? 'num' : '';
-            return k === 'name' ? `<td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(products[r.sku]?.name || v)}</a></td>`
+            return k === 'name' ? `<td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(productLabel(products[r.sku]) || v)}</a></td>`
               : `<td class="${cls}">${esc(text)}</td>`;
           }).join('')}</tr>`).join('')}</tbody>
         </table></div>` : `<p class="muted">${esc(t('common.none'))}</p>`}

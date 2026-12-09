@@ -3,7 +3,7 @@ import { getBootstrap, write, call } from './api.js';
 import { t } from './i18n.js';
 import {
   esc, num, fmtDate, todayISO, toast, withLoading, errorBox, openDialog, closeDialog,
-  confirmDialog, productMap, summaryMap, optionsHtml, downloadCSV, hashParams
+  confirmDialog, productMap, summaryMap, optionsHtml, downloadCSV, hashParams, productLabel
 } from './utils.js';
 
 export const TYPES = ['SALE', 'RESTOCK', 'PRODUCTION', 'RETURN', 'DAMAGED', 'EXPIRED', 'SAMPLE', 'ADJUSTMENT', 'OPENING'];
@@ -48,7 +48,7 @@ function defaultChannel(type) {
 
 async function renderRecord(container) {
   const boot = await getBootstrap();
-  const products = boot.products.filter((p) => p.active).sort((a, b) => a.name.localeCompare(b.name));
+  const products = boot.products.filter((p) => p.active).sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
 
   container.innerHTML = `
     <div class="page-head"><div><h1>${esc(t('rec.title'))}</h1><div class="muted">${esc(t('rec.subtitle'))}</div></div></div>
@@ -73,7 +73,7 @@ async function renderRecord(container) {
       </div>
 
       <h2>${esc(t('rec.products'))}</h2>
-      <datalist id="product-list">${products.map((p) => `<option value="${esc(p.sku + ' — ' + p.name)}">`).join('')}</datalist>
+      <datalist id="product-list">${products.map((p) => `<option value="${esc(pickerText(p))}">`).join('')}</datalist>
       <div class="lines" id="lines"></div>
       <p><button type="button" class="secondary" id="add-line">${esc(t('rec.addLine'))}</button></p>
 
@@ -166,13 +166,18 @@ function drawLines(ctx) {
   updateInfo(ctx);
 }
 
-/** Accepts "LB-CORAL — Lip Balm Coral", "lb-coral" or an exact product name. */
+/** One line in the product picker: "ST-K1V — Sport Mineral Stick K1V · 80 g" (+ description). Typing any part finds it. */
+function pickerText(p) {
+  return `${p.sku} — ${productLabel(p)}${p.description ? ` (${p.description})` : ''}`;
+}
+
+/** Accepts a picker line, "lb-coral", or a product's exact full label. */
 function findSku(text, products) {
   const value = text.trim();
   if (!value) return '';
   const code = value.split(' — ')[0].trim().toUpperCase();
   if (products[code]?.active) return code;
-  const byName = Object.values(products).find((p) => p.active && p.name.toLowerCase() === value.toLowerCase());
+  const byName = Object.values(products).find((p) => p.active && productLabel(p).toLowerCase() === value.toLowerCase());
   return byName ? byName.sku : '';
 }
 
@@ -279,7 +284,7 @@ async function renderHistory(container) {
   const fromUrl = hashParams().get('sku');
   if (fromUrl) histFilters.sku = fromUrl.toUpperCase();
 
-  const productOptions = boot.products.slice().sort((a, b) => a.name.localeCompare(b.name)).map((p) => [p.sku, `${p.sku} — ${p.name}`]);
+  const productOptions = boot.products.slice().sort((a, b) => productLabel(a).localeCompare(productLabel(b))).map((p) => [p.sku, `${p.sku} — ${productLabel(p)}`]);
   container.innerHTML = `
     <div class="page-head">
       <h1>${esc(t('hist.title'))}</h1>
@@ -332,7 +337,7 @@ async function renderHistory(container) {
     try {
       const data = await call('listMovements', { ...histFilters, limit: 1000000 });
       downloadCSV(`movements-${todayISO()}.csv`, data.movements, [
-        ['movement_id', 'movement_id'], ['date', 'date'], ['sku', 'sku'], [(m) => products[m.sku]?.name || '', 'product'],
+        ['movement_id', 'movement_id'], ['date', 'date'], ['sku', 'sku'], [(m) => productLabel(products[m.sku]), 'product'],
         ['type', 'type'], ['qty', 'qty'], ['channel', 'channel'], ['customer', 'customer'], ['reference', 'reference'],
         ['note', 'note'], ['entered_by', 'entered_by'], ['created_at', 'created_at'], ['reverses_id', 'reverses_id']
       ]);
@@ -353,7 +358,7 @@ function drawHistory(el, data, products, reload) {
         <th>${esc(t('col.reference'))}</th><th>${esc(t('col.note'))}</th><th>${esc(t('col.enteredBy'))}</th><th></th></tr></thead>
       <tbody>${data.movements.map((m) => `<tr>
         <td class="nowrap">${fmtDate(m.date)}</td>
-        <td><a href="#/products/${encodeURIComponent(m.sku)}">${esc(products[m.sku]?.name || m.sku)}</a><div class="muted small">${esc(m.sku)}</div></td>
+        <td><a href="#/products/${encodeURIComponent(m.sku)}">${esc(productLabel(products[m.sku]) || m.sku)}</a><div class="muted small">${esc(m.sku)}</div></td>
         <td>${esc(t('type.' + m.type))}${m.reverses_id ? ` <span class="badge neutral">${esc(t('hist.reversal'))}</span>` : ''}</td>
         <td class="num">${m.qty > 0 ? '+' : ''}${num(m.qty)}</td>
         <td>${esc(m.channel)}</td><td>${esc(m.customer)}</td><td>${esc(m.reference)}</td>

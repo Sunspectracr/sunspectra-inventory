@@ -184,7 +184,7 @@ function computeKpis(products, movements, counts, today, days) {
   var bottom = products.filter(function (p) { return p.active && (onHandBySku[p.sku] || 0) > 0; })
     .map(function (p) {
       var row = unitsBySku[p.sku];
-      return { sku: p.sku, name: p.name, units: row ? row.units : 0, revenue: row ? row.revenue : 0,
+      return { sku: p.sku, name: displayName_(p), units: row ? row.units : 0, revenue: row ? row.revenue : 0,
         prev_units: before.sku_units[p.sku] || 0 };
     })
     .sort(function (a, b) { return a.units - b.units || a.name.localeCompare(b.name); })

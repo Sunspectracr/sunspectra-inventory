@@ -45,7 +45,7 @@ function getReport_(payload) {
   var top = {};
   sales.forEach(function (m) {
     if (m.date <= since) return;
-    var row = top[m.sku] = top[m.sku] || { sku: m.sku, name: (bySku[m.sku] || {}).name || m.sku, units: 0, revenue: 0 };
+    var row = top[m.sku] = top[m.sku] || { sku: m.sku, name: bySku[m.sku] ? displayName_(bySku[m.sku]) : m.sku, units: 0, revenue: 0 };
     row.units += -m.qty;
     row.revenue += revenue(m);
   });
@@ -60,7 +60,7 @@ function getReport_(payload) {
   var slowMovers = products.filter(function (p) {
     return p.active && (stock[p.sku] || 0) > 0 && (!lastSale[p.sku] || lastSale[p.sku] <= slowSince);
   }).map(function (p) {
-    return roundMoney_({ sku: p.sku, name: p.name, on_hand: stock[p.sku], last_sale: lastSale[p.sku] || '',
+    return roundMoney_({ sku: p.sku, name: displayName_(p), on_hand: stock[p.sku], last_sale: lastSale[p.sku] || '',
       days_since_sale: lastSale[p.sku] ? daysBetween(lastSale[p.sku], today) : null,
       value: stock[p.sku] * (p.unit_cost || 0) });
   }).sort(function (a, b) { return b.value - a.value; });
@@ -82,7 +82,7 @@ function getReport_(payload) {
   // ---- count variance summary per product
   var variance = {};
   readTable_('Counts').forEach(function (c) {
-    var row = variance[c.sku] = variance[c.sku] || { sku: c.sku, name: (bySku[c.sku] || {}).name || c.sku,
+    var row = variance[c.sku] = variance[c.sku] || { sku: c.sku, name: bySku[c.sku] ? displayName_(bySku[c.sku]) : c.sku,
       counts: 0, counts_with_difference: 0, total_variance: 0, abs_variance: 0, value: 0, last_count: '' };
     row.counts += 1;
     if (c.variance) row.counts_with_difference += 1;

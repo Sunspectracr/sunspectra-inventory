@@ -167,9 +167,9 @@ function alertCandidates_(settings) {
   }).sort(compareUrgency).map(function (row) {
     var p = activeBySku[row.sku];
     return {
-      sku: row.sku, name: p.name, status: row.status, on_hand: row.on_hand,
+      sku: row.sku, name: displayName_(p), status: row.status, on_hand: row.on_hand,
       days_of_cover: row.days_of_cover, reorder_by_date: row.reorder_by_date, suggested_qty: row.suggested_qty,
-      message: row.status + ': ' + p.name + ', ' + row.on_hand + ' on hand' +
+      message: row.status + ': ' + displayName_(p) + ', ' + row.on_hand + ' on hand' +
         (row.days_of_cover !== null ? ', ' + row.days_of_cover + ' days of cover' : '')
     };
   });

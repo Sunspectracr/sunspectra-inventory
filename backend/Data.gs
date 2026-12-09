@@ -18,7 +18,12 @@ var SCHEMA = {
     ['supplier_id', 'str'], ['lead_time_days', 'int'], ['min_order_qty', 'int'],
     ['safety_stock_override', 'num'], ['reorder_point_override', 'num'],
     ['target_cover_days', 'int'], ['active', 'bool'],
-    ['created_at', 'ts'], ['updated_at', 'ts']
+    ['created_at', 'ts'], ['updated_at', 'ts'],
+    // Added later (at the end, so older rows keep working): what used to be written in the name.
+    ['size', 'num'], ['size_unit', 'str'],   // e.g. 12 + g, 300 + ml
+    ['spf', 'int'],                          // e.g. 30
+    ['variant', 'str'],                      // shade or skin type, e.g. K1V, Combination-oily
+    ['description', 'str']                   // short extra words, e.g. Compact, Promo
   ],
   Movements: [
     ['movement_id', 'str'], ['date', 'date'], ['sku', 'str'], ['type', 'str'],
@@ -68,7 +73,8 @@ var DEFAULT_SETTINGS = {
   spike_multiplier: '3',
   company_name: 'SunSpectra',
   app_url: '',
-  include_samples_in_demand: 'FALSE'
+  include_samples_in_demand: 'FALSE',
+  product_fields_split: 'FALSE'   // set to TRUE once old names were split into size / SPF / shade columns
 };
 
 var MOVEMENT_TYPES = ['OPENING', 'SALE', 'RESTOCK', 'PRODUCTION', 'RETURN', 'DAMAGED',
@@ -223,4 +229,15 @@ function getSettings_() {
 function newId_(prefix, index) {
   var rand = Math.floor(Math.random() * 1296).toString(36);
   return prefix + '-' + Date.now().toString(36) + '-' + (index || 0) + rand;
+}
+
+/**
+ * How a product is shown everywhere (website, emails, exports):
+ * "Sport Mineral Stick K1V · 80 g", "Lip Balm Coral · 12 g · SPF 30".
+ */
+function displayName_(p) {
+  var label = String(p.name || p.sku || '') + (p.variant ? ' ' + p.variant : '');
+  if (p.size) label += ' · ' + p.size + (p.size_unit ? ' ' + p.size_unit : '');
+  if (p.spf) label += ' · SPF ' + p.spf;
+  return label;
 }
