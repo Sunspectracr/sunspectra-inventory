@@ -168,11 +168,30 @@ function computeStockKpis(products, summary, today, settings) {
  * Returns the totals of the last `days` days (current), the same numbers for the `days` before
  * that (prev, for "up/down vs before"), and 12 months of trend (months).
  */
-function computeKpis(products, movements, counts, today, days) {
+function computeKpis(products, movements, counts, realToday, days, filter) {
+  filter = filter || {};
+  // Optional filters: one product, and/or a date range (then the period is that range, and the
+  // comparison period is the same number of days right before it).
+  if (filter.sku) {
+    products = products.filter(function (p) { return p.sku === filter.sku; });
+    movements = movements.filter(function (m) { return m.sku === filter.sku; });
+    counts = counts.filter(function (c) { return c.sku === filter.sku; });
+  }
+  var today = filter.to && filter.to < realToday ? filter.to : realToday;
   var ctx = kpiContext_(products, movements, counts, today);
-  var since = addDays(today, -days);
+  var hasRange = !!(filter.from || filter.to);
+  var since, prevSince;
+  if (hasRange) {
+    var start = filter.from || ctx.firstDate || today;
+    since = addDays(start, -1);
+    days = Math.max(daysBetween(since, today), 1);
+    prevSince = addDays(since, -days);
+  } else {
+    since = addDays(today, -days);
+    prevSince = addDays(today, -2 * days);
+  }
   var current = kpiSummarize_(kpiPeriod_(ctx, since, today));
-  var before = kpiSummarize_(kpiPeriod_(ctx, addDays(today, -2 * days), since));
+  var before = kpiSummarize_(kpiPeriod_(ctx, prevSince, since));
 
   // Best and worst sellers of the period.
   var onHandBySku = stockBySku(movements.filter(function (m) { return m.date <= today; }));
@@ -192,7 +211,18 @@ function computeKpis(products, movements, counts, today, days) {
     .slice(0, 5)
     .map(function (r) { delete r.name; return r; });
 
-  var out = { days: days, today: today, since: since, top: top, bottom: bottom, months: kpiMonthly_(ctx), weeks: kpiWeekly_(ctx) };
+  var months = kpiMonthly_(ctx);
+  var weeks = kpiWeekly_(ctx);
+  if (filter.from) {
+    // Only the months and weeks inside the range; the first one is partial when the range starts inside it.
+    var firstMonth = filter.from.slice(0, 7);
+    months = months.filter(function (m) { return m.month >= firstMonth; });
+    months.forEach(function (m) { if (m.month === firstMonth && filter.from > m.month + '-01') m.partial = true; });
+    weeks = weeks.filter(function (w) { return w.end >= filter.from; });
+    weeks.forEach(function (w) { if (w.week < filter.from) w.partial = true; });
+  }
+  var out = { days: days, today: today, since: since, top: top, bottom: bottom, months: months, weeks: weeks,
+    filter: { from: filter.from || '', to: filter.to || '', sku: filter.sku || '' } };
   for (var key in current) if (key !== 'sku_units') out[key] = current[key];
   out.prev = {
     units: before.units, revenue: before.revenue, margin: before.margin, margin_pct: before.margin_pct,
@@ -700,8 +730,40 @@ function kpiSnapshots_(ctx) {
 
 // ================================================================ API action
 
-/** payload: { days: 30 | 90 | 365 }. Cached for 5 minutes; any write clears the cache. */
+/**
+ * Reads and checks the optional filters { from, to, sku } of the dashboard (all empty = no filter).
+ */
+function kpiFilter_(payload) {
+  var f = { from: String(payload.from || ''), to: String(payload.to || ''), sku: String(payload.sku || '').toUpperCase() };
+  if (f.from && !isISODate_(f.from)) throw userError_('The "from" date is not valid.');
+  if (f.to && !isISODate_(f.to)) throw userError_('The "to" date is not valid.');
+  if (f.from && f.to && f.from > f.to) throw userError_('The "from" date is after the "to" date.');
+  if (f.sku && !readTable_('Products').some(function (p) { return p.sku === f.sku; })) throw userError_('Product ' + f.sku + ' was not found.');
+  return f;
+}
+
+/** payload: { to, sku }. Stock numbers as of a date (default today), for one product or all. Not cached. */
+function getStockKpis_(payload) {
+  var f = kpiFilter_(payload);
+  var realToday = todayISO_();
+  var today = f.to && f.to < realToday ? f.to : realToday;
+  var products = readTable_('Products');
+  var movements = readTable_('Movements').filter(function (m) { return m.date <= today; });
+  if (f.sku) {
+    products = products.filter(function (p) { return p.sku === f.sku; });
+    movements = movements.filter(function (m) { return m.sku === f.sku; });
+  }
+  var settings = getSettings_();
+  var summary = buildSummary_(products, movements, today, settings, today === realToday ? openOrders_() : []);
+  return { today: today, summary: summary, stock_kpis: computeStockKpis(products, summary, today, settings) };
+}
+
+/** payload: { days: 30 | 90 | 365, from, to, sku }. Cached for 5 minutes unless filtered; any write clears the cache. */
 function getKpis_(payload) {
+  var f = kpiFilter_(payload);
+  if (f.from || f.to || f.sku) {
+    return computeKpis(readTable_('Products'), readTable_('Movements'), readTable_('Counts'), todayISO_(), Number(payload.days) || 90, f);
+  }
   var days = Number(payload.days) || 90;
   if (KPI_PERIODS.indexOf(days) === -1) throw userError_('Choose 30, 90 or 365 days.');
   var cache = CacheService.getScriptCache();

@@ -289,3 +289,32 @@ test('missing stock is a loss: not a sale, counted in write-offs, by month and w
   assert.equal(k.weeks.reduce((s, w) => s + w.missing, 0), 4);
   assert.equal(kpis().flows.missing, 0);
 });
+
+test('dashboard filters: product, date range, and stock as of a date', () => {
+  const b = loadBackend({ now: '2026-12-08T15:00:00Z' });
+  b.loadSampleData();
+  const api = (action, payload) => callApi(b, { key: 'dev-key', user: 'T', action, payload });
+  const all = api('getKpis', { days: 90 }).data;
+  const one = api('getKpis', { days: 90, sku: 'LB-CORAL' }).data;
+  assert.equal(one.by_sku.length, 1);
+  assert.equal(one.units, all.by_sku.find((r) => r.sku === 'LB-CORAL').units);
+  assert.deepEqual(one.filter, { from: '', to: '', sku: 'LB-CORAL' });
+
+  const range = api('getKpis', { from: '2026-10-01', to: '2026-10-31' }).data;
+  assert.equal(range.days, 31);
+  assert.equal(range.today, '2026-10-31');
+  assert.equal(range.units, all.months.find((m) => m.month === '2026-10').units, 'the range equals the month');
+  assert.deepEqual(range.months.map((m) => m.month), ['2026-10']);
+  assert.ok(range.weeks.every((w) => w.end >= '2026-10-01' && w.week <= '2026-10-31'));
+  assert.ok(range.prev.units >= 0);
+
+  const early = api('getStockKpis', { to: '2026-08-31', sku: 'LB-CORAL' }).data;
+  const now = api('getStockKpis', { sku: 'LB-CORAL' }).data;
+  assert.equal(early.summary.length, 1);
+  assert.equal(early.today, '2026-08-31');
+  assert.notEqual(early.summary[0].on_hand, now.summary[0].on_hand);
+  assert.equal(now.summary[0].on_hand, api('getBootstrap').data.summary.find((s) => s.sku === 'LB-CORAL').on_hand);
+
+  assert.match(api('getKpis', { from: '2026-11-01', to: '2026-10-01' }).error, /after/);
+  assert.match(api('getKpis', { sku: 'NOPE' }).error, /not found/);
+});

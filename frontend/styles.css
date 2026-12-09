@@ -268,3 +268,13 @@ a.kpi.link .label span { color: var(--brand); }
 /* Record form: "More" types sits in the row of type buttons and looks like one */
 .type-buttons .more-types { min-height: 56px; border: 2px solid var(--border); border-radius: 8px; font-weight: 600; background: #fff; text-align: center; }
 .type-buttons .more-types.chosen { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); }
+
+/* Dashboard filters: from / to / product, each with a button that removes just that filter */
+.filter-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-end; padding: .75rem 1rem; margin-bottom: .75rem; }
+.filter-bar.active { border-left: 4px solid var(--accent); }
+.filter-bar .field { margin: 0; }
+.filter-bar .field.grow { flex: 1 1 240px; }
+.filter-bar .with-clear { display: flex; gap: .35rem; align-items: center; }
+.filter-bar .with-clear select, .filter-bar .with-clear input { flex: 1; min-width: 0; }
+.filter-bar .clear-filter { min-height: 44px; min-width: 44px; padding: 0 .6rem; }
+.filter-bar .filter-note { flex-basis: 100%; margin: 0; }

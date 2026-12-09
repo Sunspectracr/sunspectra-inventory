@@ -89,13 +89,26 @@ export async function getBootstrap(force = false) {
   return bootstrapData;
 }
 
-/** Dashboard sales / production / counts numbers for the last 30, 90 or 365 days. */
-export function getKpis(days) {
-  if (!kpiCache.has(days)) {
+/**
+ * Dashboard sales / production / counts numbers for the last 30, 90 or 365 days, or for the filters
+ * { from, to, sku } when any is set (then `days` is ignored by the server).
+ */
+export function getKpis(days, filter = {}) {
+  const key = JSON.stringify([days, filter.from || '', filter.to || '', filter.sku || '']);
+  if (!kpiCache.has(key)) {
     // Keep the promise so two callers at once share one request; forget it if it fails.
-    kpiCache.set(days, call('getKpis', { days }).catch((err) => { kpiCache.delete(days); throw err; }));
+    kpiCache.set(key, call('getKpis', { days, ...filter }).catch((err) => { kpiCache.delete(key); throw err; }));
   }
-  return kpiCache.get(days);
+  return kpiCache.get(key);
+}
+
+/** Stock numbers as of a date (filter.to) and/or for one product (filter.sku): { today, summary, stock_kpis }. */
+export function getStockKpis(filter = {}) {
+  const key = 'stock' + JSON.stringify([filter.to || '', filter.sku || '']);
+  if (!kpiCache.has(key)) {
+    kpiCache.set(key, call('getStockKpis', { to: filter.to || '', sku: filter.sku || '' }).catch((err) => { kpiCache.delete(key); throw err; }));
+  }
+  return kpiCache.get(key);
 }
 
 /** Call after any save so the next page shows fresh numbers. */

@@ -4,11 +4,11 @@
 //   Production & quality   production vs sales, damage, samples, count accuracy and shrinkage (from getKpis)
 // Every section only appears when the data for it exists, and almost every number has a trend by month
 // (sales and production also by week). Clicking a bar or slice opens the details below the chart.
-import { getBootstrap, getKpis, storageGet, storageSet } from './api.js';
+import { getBootstrap, getKpis, getStockKpis, storageGet, storageSet } from './api.js';
 import { t } from './i18n.js';
 import {
   esc, money, money0, num, pct, fmtDate, productMap, statusBadge, coverText, drawChart, errorBox, loadingHtml,
-  tile, sparkSlot, sparkline, addSparklines, deltaBadge, productLabel
+  tile, sparkSlot, sparkline, addSparklines, deltaBadge, productLabel, todayISO
 } from './utils.js';
 import { COLOR, PALETTE as COLORS, CHANNEL_COLORS } from './theme.js';
 
@@ -23,6 +23,10 @@ let period = PERIODS.includes(Number(storageGet('sunspectra.dashPeriod'))) ? Num
 let unitsBy = 'channel';
 let grain = storageGet('sunspectra.dashGrain') === 'week' ? 'week' : 'month';
 let showAll = false;
+// Filters (not remembered: the dashboard always opens with everything). Empty = no filter.
+const filters = { from: '', to: '', sku: '' };
+const filtered = () => !!(filters.from || filters.to || filters.sku);
+const hasRange = () => !!(filters.from || filters.to);
 
 export async function render(container) {
   const boot = await getBootstrap();
@@ -32,6 +36,7 @@ export async function render(container) {
       <div class="field" id="period-box" style="margin:0"><label for="dash-period">${esc(t('dash.period'))}</label>
         <select id="dash-period">${PERIODS.map((n) => `<option value="${n}"${n === period ? ' selected' : ''}>${esc(t('kpi.lastDays', { n }))}</option>`).join('')}</select></div>
     </div>
+    <div id="filter-bar"></div>
     <div class="tabs" role="tablist">${TABS.map((name) => `<button type="button" class="tab" role="tab" data-tab="${name}">${esc(t('dash.tab' + name[0].toUpperCase() + name.slice(1)))}</button>`).join('')}</div>
     <div id="dash-body"></div>`;
 
@@ -45,12 +50,20 @@ export async function render(container) {
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on);
     });
-    container.querySelector('#period-box').classList.toggle('hidden', tab === 'stock');
-    if (tab === 'stock') { renderStock(body, boot); return; }
+    // A date range replaces the "last N days" choice; stock is a point in time, so it has no period.
+    container.querySelector('#period-box').classList.toggle('hidden', tab === 'stock' || hasRange());
+    drawFilterBar(container.querySelector('#filter-bar'), boot, show);
 
     body.innerHTML = loadingHtml();
     try {
-      const k = await getKpis(period);
+      if (tab === 'stock') {
+        // Unfiltered: the numbers that came with the page. Filtered: stock as of the "to" date / for one product.
+        const view = filters.to || filters.sku ? await getStockKpis(filters) : boot;
+        if (mine !== latest) return;
+        renderStock(body, boot, view);
+        return;
+      }
+      const k = await getKpis(period, filters);
       if (mine !== latest) return;
       if (tab === 'sales') renderSales(body, boot, k); else renderOps(body, boot, k);
     } catch (err) {
@@ -69,6 +82,39 @@ export async function render(container) {
     show();
   });
   await show();
+}
+
+// ================================================================ filters
+
+/** From / To dates and a product, each with its own remove button, plus "Clear all". */
+function drawFilterBar(el, boot, redraw) {
+  const products = boot.products.slice().sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
+  const remove = (key) => (filters[key] ? `<button type="button" class="secondary small clear-filter" data-clear="${key}" aria-label="${esc(t('flt.remove', { name: t('flt.' + key) }))}" title="${esc(t('flt.remove', { name: t('flt.' + key) }))}">✕</button>` : '');
+  el.innerHTML = `<div class="card filter-bar${filtered() ? ' active' : ''}">
+    <div class="field"><label for="f-from">${esc(t('flt.from'))}</label>
+      <div class="with-clear"><input type="date" id="f-from" value="${esc(filters.from)}" max="${esc(filters.to || todayISO())}">${remove('from')}</div></div>
+    <div class="field"><label for="f-to">${esc(t('flt.to'))}</label>
+      <div class="with-clear"><input type="date" id="f-to" value="${esc(filters.to)}" min="${esc(filters.from)}" max="${esc(todayISO())}">${remove('to')}</div></div>
+    <div class="field grow"><label for="f-sku">${esc(t('flt.sku'))}</label>
+      <div class="with-clear"><select id="f-sku"><option value="">${esc(t('flt.allProducts'))}</option>${products.map((p) =>
+        `<option value="${esc(p.sku)}"${p.sku === filters.sku ? ' selected' : ''}>${esc(productLabel(p) + (p.active ? '' : ` (${t('prod.inactive')})`))}</option>`).join('')}</select>${remove('sku')}</div></div>
+    ${filtered() ? `<button type="button" class="secondary" id="f-clear-all">${esc(t('flt.clearAll'))}</button>` : ''}
+    ${filtered() ? `<p class="muted small filter-note">${esc(filterSummary(products))}${tab === 'stock' && filters.from && !filters.to ? ` ${esc(t('flt.stockNote'))}` : ''}</p>` : ''}
+  </div>`;
+  const apply = (key, value) => { filters[key] = value; redraw(); };
+  el.querySelector('#f-from').addEventListener('change', (e) => apply('from', e.target.value));
+  el.querySelector('#f-to').addEventListener('change', (e) => apply('to', e.target.value));
+  el.querySelector('#f-sku').addEventListener('change', (e) => apply('sku', e.target.value));
+  el.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => apply(b.dataset.clear, '')));
+  el.querySelector('#f-clear-all')?.addEventListener('click', () => { filters.from = filters.to = filters.sku = ''; redraw(); });
+}
+
+/** "1 Oct 2026 – 25 Nov 2026 · Lip Balm Coral · 12 g · SPF 30" */
+function filterSummary(products) {
+  const parts = [];
+  if (filters.from || filters.to) parts.push(`${filters.from ? fmtDate(filters.from) : t('flt.start')} – ${filters.to ? fmtDate(filters.to) : t('flt.today')}`);
+  if (filters.sku) parts.push(productLabel(products.find((p) => p.sku === filters.sku)) || filters.sku);
+  return t('flt.showing', { what: parts.join(' · ') });
 }
 
 // ================================================================ shared bits
@@ -201,10 +247,10 @@ const percentTicks = { callback: (v) => v + '%' };
 
 // ================================================================ Stock tab
 
-function renderStock(body, boot) {
-  const sk = boot.stock_kpis;
+function renderStock(body, boot, view = boot) {
+  const sk = view.stock_kpis;
   const products = productMap(boot);
-  const rows = boot.summary.filter((r) => products[r.sku]?.active);
+  const rows = view.summary.filter((r) => products[r.sku]?.active);
 
   const tiles = [
     tile({ label: t('kpi.stockOnHand'), value: num(sk.units), sub: [t('kpi.inStockSub', { n: sk.in_stock, total: sk.active_products })], spark: sparkSlot('units') }),
@@ -267,7 +313,7 @@ function renderStock(body, boot) {
     ${howBox(['kpi.how.stock1', 'kpi.how.stock2', 'kpi.how.stock3', 'kpi.how.stock4'])}`;
 
   watchTiles(body);
-  const drawTable = () => drawAttention(body.querySelector('#attention'), rows, products, boot.today);
+  const drawTable = () => drawAttention(body.querySelector('#attention'), rows, products, view.today);
   body.querySelector('#show-all').addEventListener('change', (e) => { showAll = e.target.checked; drawTable(); });
   drawTable();
   // Tiles that point at a card on this page scroll to it (the address stays on the dashboard).
@@ -277,7 +323,7 @@ function renderStock(body, boot) {
   }));
 
   // The month-by-month trends come from a second request. If it fails the page just stays as it is.
-  getKpis(period).then((k) => addStockTrends(body, k)).catch(() => {});
+  getKpis(period, filters).then((k) => addStockTrends(body, k)).catch(() => {});
 }
 
 function drawAttention(el, rows, products, today) {

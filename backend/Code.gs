@@ -26,6 +26,7 @@ var ACTIONS = {
   importRows:       ['importRows_', true],
   getReport:        ['getReport_', false],
   getKpis:          ['getKpis_', false],
+  getStockKpis:     ['getStockKpis_', false],
   // listRecipients is a write: the first time, it moves the old alert list and creates the hourly check.
   listRecipients:   ['listRecipients_', true],
   saveRecipient:    ['saveRecipient_', true],
