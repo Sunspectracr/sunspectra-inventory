@@ -31,6 +31,7 @@ var ACTIONS = {
   saveRecipient:    ['saveRecipient_', true],
   removeRecipient:  ['removeRecipient_', true],
   createOrder:      ['createOrder_', true],
+  createOrders:     ['createOrders_', true],
   receiveOrder:     ['receiveOrder_', true],
   cancelOrder:      ['cancelOrder_', true]
 };

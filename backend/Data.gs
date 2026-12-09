@@ -84,10 +84,13 @@ var DEFAULT_SETTINGS = {
   product_fields_split: 'FALSE'   // set to TRUE once old names were split into size / SPF / shade columns
 };
 
+// RESTOCK / PRODUCTION are written when an order is received (the app shows both as "Order").
+// MISSING = stock that disappeared (lost, stolen, not found). SAMPLE is no longer offered in the
+// Record form but old rows (and imports) are still valid.
 var MOVEMENT_TYPES = ['OPENING', 'SALE', 'RESTOCK', 'PRODUCTION', 'RETURN', 'DAMAGED',
-  'EXPIRED', 'SAMPLE', 'ADJUSTMENT'];
+  'EXPIRED', 'SAMPLE', 'MISSING', 'ADJUSTMENT'];
 // These types always remove stock, so their qty is stored as a negative number.
-var NEGATIVE_TYPES = ['SALE', 'DAMAGED', 'EXPIRED', 'SAMPLE'];
+var NEGATIVE_TYPES = ['SALE', 'DAMAGED', 'EXPIRED', 'SAMPLE', 'MISSING'];
 var CHANNELS = ['B2B', 'B2B2C', 'B2C', 'INTERNAL'];
 
 function getSpreadsheet_() {

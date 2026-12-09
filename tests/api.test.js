@@ -196,3 +196,12 @@ test('reports return all sections', () => {
   assert.ok(r.value_by_category.length > 0);
   assert.ok(r.count_variance.some((v) => v.sku === 'SK-LUMINA' && v.total_variance === -3));
 });
+
+test('MISSING (lost / not found) is stored as a negative quantity and reduces stock', () => {
+  const { api } = freshBackend();
+  const res = api('addMovements', { date: '2026-10-02', type: 'MISSING', channel: 'INTERNAL', note: 'not on the shelf', lines: [{ sku: 'LB-TEST', qty: 3 }] });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.movements[0].qty, -3);
+  assert.equal(onHand(api, 'LB-TEST'), 17);
+  assert.equal(api('listMovements', { type: 'MISSING' }).data.movements.length, 1);
+});

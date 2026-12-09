@@ -1,5 +1,5 @@
 // reorder.js: what to order now, how much, by when and from whom. Each product has a Reorder
-// button: the order popup records a production batch or supplier order, and the product moves to
+// button: the order popup places an order (made in-house or bought: one "Order" type), and the product moves to
 // "On order" until it is marked as received (stock is added) or cancelled. Exports to CSV too.
 import { getBootstrap, write } from './api.js';
 import { t } from './i18n.js';
@@ -97,7 +97,6 @@ export async function render(container) {
 
 function openOrderDialog(r, p, boot, onDone) {
   const supplierOptions = boot.suppliers.map((s) => [s.supplier_id, s.name]);
-  const defaultKind = (p.supplier_id || 'SUP-INHOUSE') === 'SUP-INHOUSE' ? 'PRODUCTION' : 'RESTOCK';
   const field = (id, label, control, hint = '') => `<div class="field"><label for="${id}">${esc(label)}</label>${control}${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
 
   const body = `<form id="order-form" novalidate>
@@ -106,7 +105,6 @@ function openOrderDialog(r, p, boot, onDone) {
     <div class="form-grid">
       ${field('o-qty', t('ro.qty'), `<input id="o-qty" name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(r.qty || p.min_order_qty || 1)}">`,
         t('ro.qtyHint', { suggested: num(r.suggested_qty), moq: num(p.min_order_qty || 1) }))}
-      ${field('o-kind', t('ro.kind'), `<select id="o-kind" name="kind">${optionsHtml([['PRODUCTION', t('ro.kind.PRODUCTION')], ['RESTOCK', t('ro.kind.RESTOCK')]], defaultKind)}</select>`)}
       ${field('o-supplier', t('col.supplier'), `<select id="o-supplier" name="supplier_id">${optionsHtml(supplierOptions, p.supplier_id, '—')}</select>`)}
       ${field('o-expected', t('ro.expected'), `<input id="o-expected" name="expected_on" type="date" value="${esc(addDays(boot.today, Number(p.lead_time_days) || 7))}">`,
         t('ro.expectedHint', { lead: p.lead_time_days }))}
@@ -155,13 +153,14 @@ function openOrderDialog(r, p, boot, onDone) {
 
 // ================================================================ on order: received / cancel
 
-function drawOrders(el, boot, products, suppliers, reload) {
+/** The On order list (also shown on the Record page). Stock is only added when an order is received. */
+export function drawOrders(el, boot, products, suppliers, reload) {
   if (!boot.orders.length) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="card" style="margin-top:1rem">
     <h2 style="margin-top:0">${esc(t('ro.onOrder'))}</h2>
     <p class="muted small" style="margin-top:-.4rem">${esc(t('ro.onOrderHint'))}</p>
     <div class="table-wrap"><table class="compact">
-      <thead><tr><th>${esc(t('col.product'))}</th><th class="num">${esc(t('ro.qty'))}</th><th>${esc(t('ro.kind'))}</th>
+      <thead><tr><th>${esc(t('col.product'))}</th><th class="num">${esc(t('ro.qty'))}</th>
         <th>${esc(t('col.supplier'))}</th><th>${esc(t('ro.orderedOn'))}</th><th>${esc(t('ro.expected'))}</th>
         <th>${esc(t('ro.reference'))}</th><th class="num">${esc(t('ro.estCost'))}</th><th></th></tr></thead>
       <tbody>${boot.orders.map((o) => {
@@ -170,7 +169,6 @@ function drawOrders(el, boot, products, suppliers, reload) {
           <td><a href="#/products/${encodeURIComponent(o.sku)}">${esc(productLabel(products[o.sku]) || o.sku)}</a>
             <div class="muted small">${esc(o.sku)} · ${esc(t('ro.by', { name: o.created_by }))}</div></td>
           <td class="num">${num(o.qty)}</td>
-          <td>${esc(t('ro.kind.' + o.kind))}</td>
           <td class="small">${esc(suppliers[o.supplier_id]?.name || '')}</td>
           <td class="nowrap">${fmtDate(o.ordered_on)}</td>
           <td class="nowrap">${fmtDate(o.expected_on)}${late ? ` <span class="small" style="color:var(--danger)">(${esc(t('ro.late'))})</span>` : ''}</td>

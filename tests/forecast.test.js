@@ -214,3 +214,10 @@ test('typical movement size ignores corrections and splits in/out', () => {
     mv(5, 'PRODUCTION', 60), mv(4, 'ADJUSTMENT', -500)];
   assert.deepEqual(F.typicalMovementSize(list), { out: 10, in: 60 });
 });
+
+test('missing stock never counts as demand (not even with samples switched on)', () => {
+  const list = steadySales(1, 500);
+  for (let d = 90; d >= 1; d -= 10) list.push(mv(d, 'MISSING', -3));
+  assert.equal(forecast(list).avg_daily, 1);
+  assert.equal(forecast(list, PRODUCT, { ...SETTINGS, include_samples_in_demand: 'TRUE' }).avg_daily, 1);
+});

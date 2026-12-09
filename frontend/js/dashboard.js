@@ -630,11 +630,12 @@ function renderOps(body, boot, k) {
   const hasProduction = f.produced + f.received > 0 || m.some((x) => x.produced + x.received > 0);
   const hasDamage = f.damaged > 0 || m.some((x) => x.damaged > 0);
   const hasSamples = f.samples > 0 || m.some((x) => x.samples > 0);
+  const hasMissing = f.missing > 0 || m.some((x) => x.missing > 0);
   const hasExpired = f.expired > 0 || m.some((x) => x.expired > 0);
   const hasCounts = c.lines > 0;
   const hasCountHistory = m.some((x) => x.counts.lines > 0);
 
-  if (!hasProduction && !hasDamage && !hasSamples && !hasExpired && !hasCounts && !hasCountHistory) {
+  if (!hasProduction && !hasDamage && !hasSamples && !hasMissing && !hasExpired && !hasCounts && !hasCountHistory) {
     body.innerHTML = `<div class="msg info">${esc(t('kpi.opsEmpty'))}</div>`;
     return;
   }
@@ -653,6 +654,11 @@ function renderOps(body, boot, k) {
       label: t('kpi.damageRate'), value: pct(f.damage_rate, 1), sub: [t('kpi.damagedSub', { n: num(f.damaged), amount: money0(f.damaged_cost) })],
       delta: deltaBadge(f.damage_rate, p.damage_rate, { good: 'down', mode: 'pts' }), spark: spark((x) => rate(x.damaged, x.units))
     }),
+    hasMissing && f.missing_rate != null && tile({
+      label: t('kpi.missingRate'), value: pct(f.missing_rate, 1), cls: f.missing > 0 ? 'warn' : '',
+      sub: [t('kpi.missingSub', { n: num(f.missing), amount: money0(f.missing_cost) })],
+      delta: deltaBadge(f.missing_rate, p.missing_rate, { good: 'down', mode: 'pts' }), spark: spark((x) => rate(x.missing || 0, x.units))
+    }),
     hasSamples && f.sample_rate !== null && tile({
       label: t('kpi.sampleRate'), value: pct(f.sample_rate, 1), sub: [t('kpi.sampleSub', { n: num(f.samples), amount: money0(f.sample_cost) })],
       delta: deltaBadge(f.sample_rate, p.sample_rate, { good: null, mode: 'pts' }), spark: spark((x) => rate(x.samples, x.units))
@@ -667,10 +673,10 @@ function renderOps(body, boot, k) {
     })
   ].filter(Boolean).join('');
 
-  const lossRows = [['DAMAGED', f.damaged, f.damage_rate, f.damaged_cost], ['EXPIRED', f.expired, f.expired_rate, f.expired_cost], ['SAMPLE', f.samples, f.sample_rate, f.sample_cost]]
+  const lossRows = [['DAMAGED', f.damaged, f.damage_rate, f.damaged_cost], ['EXPIRED', f.expired, f.expired_rate, f.expired_cost], ['MISSING', f.missing || 0, f.missing_rate, f.missing_cost], ['SAMPLE', f.samples, f.sample_rate, f.sample_cost]]
     .filter(([, units]) => units > 0)
     .map(([type, units, share, cost]) => [esc(t('type.' + type)), num(units), pct(share, 1), money0(cost)]);
-  const lossCard = (hasDamage || hasSamples || hasExpired) && card(t('kpi.losses'), `
+  const lossCard = (hasDamage || hasSamples || hasMissing || hasExpired) && card(t('kpi.losses'), `
       ${lossRows.length ? table([[t('col.type')], [t('kpi.col.units'), true], [t('kpi.col.pctSold'), true], [t('kpi.col.valueCost'), true]], lossRows) : ''}
       ${v.length >= 2 ? `<h3>${esc(t('kpi.lossChart.' + grain))}</h3>${canvasBox('chart-loss', true)}` : ''}`);
 
@@ -723,6 +729,7 @@ function renderOps(body, boot, k) {
     if (lossCard && v.length >= 2) {
       const sets = [
         hasDamage && lineSet(t('kpi.series.damageRate'), v.map((x) => (x.units > 0 ? Math.round((x.damaged / x.units) * 1000) / 10 : null)), COLOR.danger),
+        hasMissing && lineSet(t('kpi.series.missingRate'), v.map((x) => (x.units > 0 ? Math.round(((x.missing || 0) / x.units) * 1000) / 10 : null)), COLOR.papaya),
         hasSamples && lineSet(t('kpi.series.sampleRate'), v.map((x) => (x.units > 0 ? Math.round((x.samples / x.units) * 1000) / 10 : null)), COLOR.brown)
       ].filter(Boolean);
       if (sets.length) {
@@ -765,7 +772,7 @@ function drillOps(slot, x, k, products) {
   const info = periodInfo(x);
   const madeRows = ranked(x.produced_by_sku, 15).map(([sku, units]) => [link(products, sku), num(units), num(x.sku_all?.[sku] || 0)]);
   openDrill(slot, info.title, `
-    <p class="small">${esc(t('kpi.opsDrillSummary', { produced: num(x.produced), received: num(x.received), sold: num(x.units), damaged: num(x.damaged), samples: num(x.samples) }))}
+    <p class="small">${esc(t('kpi.opsDrillSummary', { produced: num(x.produced), received: num(x.received), sold: num(x.units), damaged: num(x.damaged), missing: num(x.missing || 0), samples: num(x.samples) }))}
       · <a href="#/history?from=${info.from}&to=${info.to}">${esc(t('kpi.seeMovements'))}</a></p>
     ${madeRows.length ? table([[t('col.product')], [t('kpi.col.madeReceived'), true], [t('kpi.col.soldSame'), true]], madeRows)
       : `<p class="muted">${esc(t('kpi.nothingMade'))}</p>`}`);

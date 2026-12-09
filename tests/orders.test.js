@@ -77,3 +77,47 @@ test('a product on order is left out of alert emails unless it has run out', () 
   assert.doesNotMatch(body, /LB-CORAL/);
   assert.match(body, /ST-M1V/, 'out of stock is still reported');
 });
+
+test('Record form "Order": several orders at once, stock only goes up when received', () => {
+  const { api } = setup();
+  const before = { coral: row(api, 'LB-CORAL').on_hand, blue: row(api, 'OP-BLUE').on_hand };
+  const coral = api('getBootstrap').data.products.find((p) => p.sku === 'LB-CORAL');
+  const res = api('createOrders', { date: '2026-10-27', reference: 'PO-9', note: 'from the form',
+    lines: [{ sku: 'LB-CORAL', qty: 50 }, { sku: 'op-blue', qty: 20 }] });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.saved, 2);
+  const [o1, o2] = res.data.orders;
+  assert.deepEqual([o1.ordered_on, o1.reference, o1.status, o2.sku], ['2026-10-27', 'PO-9', 'OPEN', 'OP-BLUE']);
+  assert.equal(o1.expected_on, require('../backend/forecast.js').addDays('2026-10-27', Number(coral.lead_time_days)), 'empty = lead time');
+  assert.notEqual(o1.order_id, o2.order_id);
+
+  const boot = api('getBootstrap').data;
+  assert.equal(boot.orders.length, 2);
+  assert.equal(boot.summary.find((s) => s.sku === 'LB-CORAL').on_hand, before.coral, 'placing an order adds nothing');
+  assert.equal(boot.summary.find((s) => s.sku === 'OP-BLUE').on_order, 20);
+
+  api('receiveOrder', { order_id: o2.order_id, qty: 20, date: '2026-10-28' });
+  assert.equal(row(api, 'OP-BLUE').on_hand, before.blue + 20);
+  assert.equal(row(api, 'LB-CORAL').on_hand, before.coral, 'the other order is still on its way');
+});
+
+test('Record form "Order": kind follows the supplier, all or nothing, one open order per product', () => {
+  const { api } = setup();
+  const boot = api('getBootstrap').data;
+  const bought = boot.products.find((p) => p.active && p.supplier_id && p.supplier_id !== 'SUP-INHOUSE');
+  const made = boot.products.find((p) => p.active && p.supplier_id === 'SUP-INHOUSE');
+  const lines = [made, bought].filter(Boolean).map((p) => ({ sku: p.sku, qty: 5 }));
+  const res = api('createOrders', { date: '2026-10-28', expected_on: '2026-11-15', lines });
+  assert.equal(res.ok, true, res.error);
+  res.data.orders.forEach((o) => {
+    assert.equal(o.expected_on, '2026-11-15');
+    assert.equal(o.kind, o.supplier_id === 'SUP-INHOUSE' ? 'PRODUCTION' : 'RESTOCK');
+  });
+
+  const bad = api('createOrders', { date: '2026-10-28', lines: [{ sku: 'LB-CORAL', qty: 5 }, { sku: 'LB-CORAL', qty: 0 }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /Line 2/);
+  assert.equal(api('getBootstrap').data.orders.length, res.data.saved, 'nothing saved when a line is wrong');
+  assert.match(api('createOrders', { date: '2030-01-01', lines: [{ sku: 'LB-CORAL', qty: 5 }] }).error, /today or earlier/);
+  assert.match(api('createOrders', { lines: [] }).error, /at least one/);
+});

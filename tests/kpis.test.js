@@ -276,3 +276,16 @@ test('weekly trend: Monday to Sunday weeks with sales, production and per-produc
   assert.deepEqual(k.months.find((m) => m.month === '2026-10').sku_all, { A: 9 });
   assert.deepEqual(k.channel_sku.B2B, [{ sku: 'A', units: 2, revenue: 12 }]);
 });
+
+test('missing stock is a loss: not a sale, counted in write-offs, by month and week', () => {
+  const list = MOVEMENTS.concat([mv('2026-11-14', 'LB-A', 'MISSING', -4)]);
+  const k = plain(b.computeKpis(PRODUCTS, list, COUNTS, TODAY, 30));
+  assert.equal(k.units, 25, 'missing units are not sales');
+  assert.equal(k.flows.missing, 4);
+  assert.equal(k.flows.missing_rate, 0.16);      // 4 / 25 sold
+  assert.equal(k.flows.missing_cost, 8);         // 4 x unit cost 2
+  assert.equal(k.flows.writeoff_rate, 0.28);     // (2 damaged + 1 expired + 4 missing) / 25
+  assert.equal(k.months.find((m) => m.month === '2026-11').missing, 4);
+  assert.equal(k.weeks.reduce((s, w) => s + w.missing, 0), 4);
+  assert.equal(kpis().flows.missing, 0);
+});

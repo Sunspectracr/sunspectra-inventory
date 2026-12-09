@@ -2,12 +2,17 @@
 import { getBootstrap, write, call } from './api.js';
 import { t } from './i18n.js';
 import {
-  esc, num, fmtDate, todayISO, toast, withLoading, errorBox, openDialog, closeDialog,
+  esc, num, fmtDate, todayISO, addDays, toast, withLoading, errorBox, openDialog, closeDialog,
   confirmDialog, productMap, summaryMap, optionsHtml, downloadCSV, hashParams, productLabel
 } from './utils.js';
+import { drawOrders } from './reorder.js';
 
-export const TYPES = ['SALE', 'RESTOCK', 'PRODUCTION', 'RETURN', 'DAMAGED', 'EXPIRED', 'SAMPLE', 'ADJUSTMENT', 'OPENING'];
-const NEGATIVE_TYPES = ['SALE', 'DAMAGED', 'EXPIRED', 'SAMPLE'];
+// Movement types as stored (history filter). RESTOCK / PRODUCTION rows are written when an order is
+// received; SAMPLE is kept so old rows stay readable but is no longer offered in the form.
+export const TYPES = ['SALE', 'PRODUCTION', 'RESTOCK', 'RETURN', 'DAMAGED', 'EXPIRED', 'MISSING', 'SAMPLE', 'ADJUSTMENT', 'OPENING'];
+const NEGATIVE_TYPES = ['SALE', 'DAMAGED', 'EXPIRED', 'SAMPLE', 'MISSING'];
+// "Order" is not a movement: it places orders (On order list) and stock only goes up when one is received.
+const ORDER = 'ORDER';
 export const CHANNELS = ['B2C', 'B2B2C', 'B2B', 'INTERNAL'];
 
 export async function render(container, params) {
@@ -25,6 +30,7 @@ const form = {
   customer: '',
   reference: '',
   note: '',
+  expected: '',   // Order only: expected arrival (empty = each product's lead time)
   lines: [newLine()],
   allowNegative: false,
   negativeNote: ''
@@ -36,7 +42,7 @@ function newLine() {
 
 // The type is chosen with buttons only: the common types each have a button, the rare ones are
 // under "More".
-const TYPE_BUTTONS = ['SALE', 'PRODUCTION', 'RESTOCK', 'DAMAGED', 'SAMPLE'];
+const TYPE_BUTTONS = ['SALE', ORDER, 'DAMAGED', 'MISSING'];
 const MORE_TYPES = ['RETURN', 'EXPIRED', 'ADJUSTMENT', 'OPENING'];
 
 /** Which channel makes sense by default for each type. */
@@ -58,12 +64,16 @@ async function renderRecord(container) {
           ${MORE_TYPES.map((type) => `<option value="${type}">${esc(t('type.' + type))}</option>`).join('')}
         </select>
       </div>
+      <div id="r-type-hint" class="msg info small hidden"></div>
       <div class="form-grid">
-        <div class="field"><label for="r-date">${esc(t('rec.date'))}</label>
+        <div class="field"><label for="r-date" id="r-date-label">${esc(t('rec.date'))}</label>
           <input id="r-date" type="date" value="${esc(form.date)}" max="${esc(boot.today)}" required></div>
-        <div class="field"><label for="r-channel">${esc(t('rec.channel'))}</label>
+        <div class="field order-only"><label for="r-expected">${esc(t('rec.expected'))}</label>
+          <input id="r-expected" type="date" value="${esc(form.expected)}" min="${esc(boot.today)}">
+          <div class="hint">${esc(t('rec.expectedHint'))}</div></div>
+        <div class="field not-order"><label for="r-channel">${esc(t('rec.channel'))}</label>
           <select id="r-channel">${optionsHtml(CHANNELS.map((c) => [c, t('channel.' + c)]), form.channel)}</select></div>
-        <div class="field"><label for="r-customer">${esc(t('rec.customer'))}</label>
+        <div class="field not-order"><label for="r-customer">${esc(t('rec.customer'))}</label>
           <input id="r-customer" list="customer-list" value="${esc(form.customer)}" autocomplete="off">
           <datalist id="customer-list">${boot.customers.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
         <div class="field"><label for="r-reference">${esc(t('rec.reference'))}</label>
@@ -84,7 +94,8 @@ async function renderRecord(container) {
       </div>
       <div id="rec-error"></div>
       <div class="sticky-save"><button type="submit" id="rec-save"></button></div>
-    </form>`;
+    </form>
+    <div id="rec-orders"></div>`;
 
   const $ = (sel) => container.querySelector(sel);
   const ctx = { boot, products: productMap(boot), summary: summaryMap(boot), container };
@@ -92,6 +103,13 @@ async function renderRecord(container) {
   // Highlights the chosen type: its button, or "More" showing the rare type that was picked.
   const syncType = () => {
     container.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.type === form.type));
+    const isOrder = form.type === ORDER;
+    container.querySelectorAll('.order-only').forEach((el) => el.classList.toggle('hidden', !isOrder));
+    container.querySelectorAll('.not-order').forEach((el) => el.classList.toggle('hidden', isOrder));
+    $('#r-date-label').textContent = t(isOrder ? 'rec.orderDate' : 'rec.date');
+    const hint = isOrder ? t('rec.orderHint') : form.type === 'MISSING' ? t('rec.missingHint') : '';
+    $('#r-type-hint').textContent = hint;
+    $('#r-type-hint').classList.toggle('hidden', !hint);
     const more = $('#r-more');
     more.value = MORE_TYPES.includes(form.type) ? form.type : '';
     more.classList.toggle('chosen', MORE_TYPES.includes(form.type));
@@ -106,7 +124,8 @@ async function renderRecord(container) {
 
   container.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => setType(b.dataset.type)));
   $('#r-more').addEventListener('change', (e) => { if (e.target.value) setType(e.target.value); else syncType(); });
-  $('#r-date').addEventListener('change', (e) => { form.date = e.target.value; });
+  $('#r-date').addEventListener('change', (e) => { form.date = e.target.value; updateInfo(ctx); });
+  $('#r-expected').addEventListener('change', (e) => { form.expected = e.target.value; updateInfo(ctx); });
   $('#r-channel').addEventListener('change', (e) => { form.channel = e.target.value; });
   $('#r-customer').addEventListener('input', (e) => { form.customer = e.target.value; });
   $('#r-reference').addEventListener('input', (e) => { form.reference = e.target.value; });
@@ -122,6 +141,10 @@ async function renderRecord(container) {
 
   syncType();
   drawLines(ctx);
+
+  // Orders that have not arrived yet: Received adds the stock, Cancel closes the order.
+  const suppliers = Object.fromEntries(boot.suppliers.map((s) => [s.supplier_id, s]));
+  drawOrders($('#rec-orders'), boot, ctx.products, suppliers, () => renderRecord(container));
 }
 
 function drawLines(ctx) {
@@ -208,9 +231,17 @@ function checkLines(ctx) {
       info.text = t('rec.lineInfo', { onHand: num(onHand), after: '?' }) + ' · ' + t('rec.badQty');
       info.level = 'bad'; result.invalid++; return;
     }
-    const after = onHand + signedQty(line);
-    running[line.sku] = after;
-    info.text = t('rec.lineInfo', { onHand: num(onHand), after: num(after) });
+    let after = onHand;
+    if (form.type === ORDER) {
+      // An order does not change stock until it is received.
+      const lead = Number(ctx.products[line.sku]?.lead_time_days) || 7;
+      const expected = form.expected || (form.date ? addDays(form.date, lead) : '');
+      info.text = t('rec.orderLineInfo', { onHand: num(onHand), date: fmtDate(expected) });
+    } else {
+      after = onHand + signedQty(line);
+      running[line.sku] = after;
+      info.text = t('rec.lineInfo', { onHand: num(onHand), after: num(after) });
+    }
     info.valid = true;
 
     const sizes = ctx.summary[line.sku]?.typical_qty || {};
@@ -238,7 +269,8 @@ function updateInfo(ctx) {
     el.className = 'line-info ' + check.lines[i].level;
   });
   ctx.container.querySelector('#negative-box').classList.toggle('hidden', !check.negative.length);
-  ctx.container.querySelector('#rec-save').textContent = check.valid ? t('rec.save', { n: check.valid }) : t('common.save');
+  ctx.container.querySelector('#rec-save').textContent = check.valid
+    ? t(form.type === ORDER ? 'rec.saveOrder' : 'rec.save', { n: check.valid }) : t('common.save');
   return check;
 }
 
@@ -258,6 +290,22 @@ async function save(ctx) {
   }
 
   const lines = form.lines.filter((l) => l.sku && l.qty).map((l) => ({ sku: l.sku, qty: Number(l.qty), sign: l.sign }));
+  if (form.type === ORDER) {
+    await withLoading(ctx.container.querySelector('#rec-save'), async () => {
+      try {
+        const result = await write('createOrders', {
+          date: form.date, expected_on: form.expected, reference: form.reference, note: form.note,
+          lines: lines.map((l) => ({ sku: l.sku, qty: l.qty }))
+        });
+        toast(t('rec.ordered', { n: result.saved }));
+        Object.assign(form, { reference: '', note: '', expected: '', lines: [newLine()] });
+        await renderRecord(ctx.container);
+      } catch (err) {
+        errorEl.innerHTML = errorBox(err);
+      }
+    });
+    return;
+  }
   await withLoading(ctx.container.querySelector('#rec-save'), async () => {
     try {
       const result = await write('addMovements', {

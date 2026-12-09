@@ -18,7 +18,7 @@
  */
 
 var KPI_PERIODS = [30, 90, 365];
-var KPI_CACHE_PREFIX = 'kpis_v3_';
+var KPI_CACHE_PREFIX = 'kpis_v4_';   // v4: adds missing stock
 var KPI_MONTHS = 12;            // how many months of trend to send
 var KPI_WEEKS = 26;             // how many weeks of trend to send (Monday to Sunday)
 var SLOW_MOVER_DAYS = 60;       // in stock but no sale for this many days
@@ -197,7 +197,7 @@ function computeKpis(products, movements, counts, today, days) {
   out.prev = {
     units: before.units, revenue: before.revenue, margin: before.margin, margin_pct: before.margin_pct,
     kit_revenue_share: before.kit.revenue_share, produced: before.flows.produced, received: before.flows.received,
-    damage_rate: before.flows.damage_rate, sample_rate: before.flows.sample_rate,
+    damage_rate: before.flows.damage_rate, sample_rate: before.flows.sample_rate, missing_rate: before.flows.missing_rate,
     biz_avg_units: before.biz.avg_units, biz_avg_revenue: before.biz.avg_revenue,
     top3_share: before.customers.top3_share, count_accuracy: before.counts.unit_accuracy
   };
@@ -231,7 +231,7 @@ function kpiContext_(products, movements, counts, today) {
         units: units, revenue: units * kpiUnitPrice_(p, channel), cogs: units * cost
       });
     } else if (m.type === 'PRODUCTION' || m.type === 'RESTOCK' || m.type === 'DAMAGED' ||
-      m.type === 'EXPIRED' || m.type === 'SAMPLE') {
+      m.type === 'EXPIRED' || m.type === 'SAMPLE' || m.type === 'MISSING') {
       flows.push({ date: m.date, sku: m.sku, type: m.type, units: Math.abs(qty), cost: Math.abs(qty) * cost });
     }
   });
@@ -270,7 +270,8 @@ function kpiPeriod_(ctx, from, to) {
   var r = {
     units: 0, revenue: 0, cogs: 0, by_channel: {}, by_category: {}, by_sku: {}, channel_sku: {}, kit_units: 0, kit_revenue: 0,
     biz_revenue: 0, biz_no_customer: 0, customers: {}, orders: {},
-    produced: 0, received: 0, damaged: 0, expired: 0, samples: 0, damaged_cost: 0, expired_cost: 0, sample_cost: 0,
+    produced: 0, received: 0, damaged: 0, expired: 0, samples: 0, missing: 0,
+    damaged_cost: 0, expired_cost: 0, sample_cost: 0, missing_cost: 0,
     count_lines: 0, count_exact: 0, count_abs: 0, count_system: 0, short_units: 0, over_units: 0,
     short_value: 0, over_value: 0, count_days: {}, count_by_sku: {}
   };
@@ -310,6 +311,7 @@ function kpiPeriod_(ctx, from, to) {
     else if (f.type === 'DAMAGED') { r.damaged += f.units; r.damaged_cost += f.cost; }
     else if (f.type === 'EXPIRED') { r.expired += f.units; r.expired_cost += f.cost; }
     else if (f.type === 'SAMPLE') { r.samples += f.units; r.sample_cost += f.cost; }
+    else if (f.type === 'MISSING') { r.missing += f.units; r.missing_cost += f.cost; }
   });
 
   ctx.counts.forEach(function (c) {
@@ -376,7 +378,7 @@ function kpiSummarize_(r) {
     return kpiRound_(customerRows.slice(0, n).reduce(function (s, c) { return s + c.revenue; }, 0) / r.biz_revenue, 4);
   };
 
-  var written = r.damaged + r.expired;
+  var written = r.damaged + r.expired + r.missing;
   return {
     units: sold,
     revenue: kpiRound_(r.revenue, 2),
@@ -418,9 +420,10 @@ function kpiSummarize_(r) {
     flows: {
       produced: r.produced, received: r.received,
       production_vs_sales: sold > 0 ? kpiRound_(r.produced / sold, 2) : null,
-      damaged: r.damaged, expired: r.expired, samples: r.samples,
+      damaged: r.damaged, expired: r.expired, samples: r.samples, missing: r.missing,
       damaged_cost: kpiRound_(r.damaged_cost, 2), expired_cost: kpiRound_(r.expired_cost, 2),
-      sample_cost: kpiRound_(r.sample_cost, 2),
+      sample_cost: kpiRound_(r.sample_cost, 2), missing_cost: kpiRound_(r.missing_cost, 2),
+      missing_rate: sold > 0 ? kpiRound_(r.missing / sold, 4) : null,
       damage_rate: sold > 0 ? kpiRound_(r.damaged / sold, 4) : null,
       expired_rate: sold > 0 ? kpiRound_(r.expired / sold, 4) : null,
       writeoff_rate: sold > 0 ? kpiRound_(written / sold, 4) : null,
@@ -477,7 +480,7 @@ function kpiMonthly_(ctx) {
       month: month, partial: covered < Number(monthEnd.slice(8, 10)), units: 0, revenue: 0, margin: 0, by_channel: {}, revenue_by_channel: {},
       by_category: {}, by_sku: {}, sku_all: {}, produced_by_sku: {}, kit_revenue: 0, kit_units: 0,
       biz_orders: 0, biz_units: 0, biz_revenue: 0, top3_share: null,
-      produced: 0, received: 0, damaged: 0, expired: 0, samples: 0,
+      produced: 0, received: 0, damaged: 0, expired: 0, samples: 0, missing: 0,
       counts: { lines: 0, exact: 0, abs: 0, system: 0, short_value: 0 },
       stock: null
     });
@@ -525,6 +528,7 @@ function kpiMonthly_(ctx) {
     else if (f.type === 'DAMAGED') row.damaged += f.units;
     else if (f.type === 'EXPIRED') row.expired += f.units;
     else if (f.type === 'SAMPLE') row.samples += f.units;
+    else if (f.type === 'MISSING') row.missing += f.units;
   });
 
   ctx.counts.forEach(function (c) {
@@ -592,7 +596,7 @@ function kpiWeekly_(ctx) {
       week: week, end: addDays(week, 6),
       partial: week === current || week < ctx.firstDate,   // still in progress, or data starts mid-week
       units: 0, revenue: 0, margin: 0, by_channel: {}, by_category: {}, sku_all: {}, produced_by_sku: {},
-      produced: 0, received: 0, damaged: 0, expired: 0, samples: 0
+      produced: 0, received: 0, damaged: 0, expired: 0, samples: 0, missing: 0
     };
     rows[week] = row;
     list.push(row);
@@ -619,6 +623,7 @@ function kpiWeekly_(ctx) {
     else if (f.type === 'DAMAGED') row.damaged += f.units;
     else if (f.type === 'EXPIRED') row.expired += f.units;
     else if (f.type === 'SAMPLE') row.samples += f.units;
+    else if (f.type === 'MISSING') row.missing += f.units;
     if (f.type === 'PRODUCTION' || f.type === 'RESTOCK') row.produced_by_sku[f.sku] = (row.produced_by_sku[f.sku] || 0) + f.units;
   });
   list.forEach(function (row) {
