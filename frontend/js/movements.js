@@ -34,12 +34,10 @@ function newLine() {
   return { sku: '', text: '', qty: '', sign: 1 };
 }
 
-const QUICK = [
-  ['SALE', 'rec.quickSale', ['SALE']],
-  ['PRODUCTION', 'rec.quickRestock', ['RESTOCK', 'PRODUCTION']],
-  ['DAMAGED', 'rec.quickDamaged', ['DAMAGED']],
-  ['SAMPLE', 'rec.quickSample', ['SAMPLE']]
-];
+// The type is chosen with buttons only: the common types each have a button, the rare ones are
+// under "More".
+const TYPE_BUTTONS = ['SALE', 'PRODUCTION', 'RESTOCK', 'DAMAGED', 'SAMPLE'];
+const MORE_TYPES = ['RETURN', 'EXPIRED', 'ADJUSTMENT', 'OPENING'];
 
 /** Which channel makes sense by default for each type. */
 function defaultChannel(type) {
@@ -54,11 +52,13 @@ async function renderRecord(container) {
     <div class="page-head"><div><h1>${esc(t('rec.title'))}</h1><div class="muted">${esc(t('rec.subtitle'))}</div></div></div>
     <form id="rec-form" class="card" novalidate>
       <div class="type-buttons" role="group" aria-label="${esc(t('rec.type'))}">
-        ${QUICK.map(([type, label]) => `<button type="button" data-quick="${type}">${esc(t(label))}</button>`).join('')}
+        ${TYPE_BUTTONS.map((type) => `<button type="button" data-type="${type}">${esc(t('rec.btn.' + type))}</button>`).join('')}
+        <select id="r-more" class="more-types" aria-label="${esc(t('rec.moreTypes'))}">
+          <option value="">${esc(t('rec.moreTypes'))} ▾</option>
+          ${MORE_TYPES.map((type) => `<option value="${type}">${esc(t('type.' + type))}</option>`).join('')}
+        </select>
       </div>
       <div class="form-grid">
-        <div class="field"><label for="r-type">${esc(t('rec.type'))}</label>
-          <select id="r-type">${optionsHtml(TYPES.map((x) => [x, t('type.' + x)]), form.type)}</select></div>
         <div class="field"><label for="r-date">${esc(t('rec.date'))}</label>
           <input id="r-date" type="date" value="${esc(form.date)}" max="${esc(boot.today)}" required></div>
         <div class="field"><label for="r-channel">${esc(t('rec.channel'))}</label>
@@ -89,23 +89,23 @@ async function renderRecord(container) {
   const $ = (sel) => container.querySelector(sel);
   const ctx = { boot, products: productMap(boot), summary: summaryMap(boot), container };
 
-  const syncQuick = () => {
-    container.querySelectorAll('[data-quick]').forEach((b) => {
-      const types = QUICK.find((q) => q[0] === b.dataset.quick)[2];
-      b.setAttribute('aria-pressed', types.includes(form.type));
-    });
+  // Highlights the chosen type: its button, or "More" showing the rare type that was picked.
+  const syncType = () => {
+    container.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.type === form.type));
+    const more = $('#r-more');
+    more.value = MORE_TYPES.includes(form.type) ? form.type : '';
+    more.classList.toggle('chosen', MORE_TYPES.includes(form.type));
   };
   const setType = (type) => {
     form.type = type;
     form.channel = defaultChannel(type);
-    $('#r-type').value = type;
     $('#r-channel').value = form.channel;
-    syncQuick();
+    syncType();
     drawLines(ctx); // ADJUSTMENT shows +/- buttons, and the sign changes the "after" numbers
   };
 
-  container.querySelectorAll('[data-quick]').forEach((b) => b.addEventListener('click', () => setType(b.dataset.quick)));
-  $('#r-type').addEventListener('change', (e) => setType(e.target.value));
+  container.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => setType(b.dataset.type)));
+  $('#r-more').addEventListener('change', (e) => { if (e.target.value) setType(e.target.value); else syncType(); });
   $('#r-date').addEventListener('change', (e) => { form.date = e.target.value; });
   $('#r-channel').addEventListener('change', (e) => { form.channel = e.target.value; });
   $('#r-customer').addEventListener('input', (e) => { form.customer = e.target.value; });
@@ -120,7 +120,7 @@ async function renderRecord(container) {
   });
   $('#rec-form').addEventListener('submit', (e) => { e.preventDefault(); save(ctx); });
 
-  syncQuick();
+  syncType();
   drawLines(ctx);
 }
 

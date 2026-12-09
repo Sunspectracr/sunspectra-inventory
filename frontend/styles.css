@@ -255,3 +255,7 @@ details.how li { margin: .3rem 0; }
 .recipient-grid { display: grid; gap: 0 .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
 .recipient-grid .field:first-child { grid-column: 1 / -1; }
 .recipient .actions-row { margin-bottom: .4rem; }
+
+/* Record form: "More" types sits in the row of type buttons and looks like one */
+.type-buttons .more-types { min-height: 56px; border: 2px solid var(--border); border-radius: 8px; font-weight: 600; background: #fff; text-align: center; }
+.type-buttons .more-types.chosen { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); }
