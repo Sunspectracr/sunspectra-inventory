@@ -413,7 +413,12 @@ function renderSales(body, boot, k) {
   const m = k.months;
   const p = k.prev;
   const hasTrend = m.length >= 2;
-  const spark = (fn) => (hasTrend ? sparkline(m.map(fn)) : '');
+  // The little lines in the tiles use complete months only: a month still in progress (or only partly
+  // recorded) is far smaller and would make the line fall at the end while the arrow says "up".
+  const mc = m.filter((x) => !x.partial);
+  const sparkOk = mc.length >= 2;
+  const spark = (fn) => (sparkOk ? sparkline(mc.map(fn)) : '');
+  const completeOnly = (series) => series.filter((_, i) => !m[i].partial);
   const share = (a, b) => (b > 0 ? a / b : null);
   const kitShareSeries = m.map((x) => share(x.kit_revenue, x.revenue));
   const top3Series = m.map((x) => x.top3_share);
@@ -432,16 +437,16 @@ function renderSales(body, boot, k) {
     }),
     hasKits && tile({
       label: t('kpi.kitShare'), value: pct(k.kit.revenue_share), sub: [t('kpi.ofUnits', { pct: pct(k.kit.units_share) })],
-      delta: deltaBadge(k.kit.revenue_share, p.kit_revenue_share, { good: null, mode: 'pts' }), spark: hasTrend ? sparkline(kitShareSeries) : ''
+      delta: deltaBadge(k.kit.revenue_share, p.kit_revenue_share, { good: null, mode: 'pts' }), spark: sparkOk ? sparkline(completeOnly(kitShareSeries)) : ''
     }),
     hasCustomers && tile({
       label: t('kpi.top3'), value: pct(k.customers.top3_share),
       sub: [t('kpi.top3Sub', { name: k.customers.top[0].customer, pct: pct(k.customers.top1_share) })],
-      delta: deltaBadge(k.customers.top3_share, p.top3_share, { good: 'down', mode: 'pts' }), spark: hasTrend ? sparkline(top3Series) : ''
+      delta: deltaBadge(k.customers.top3_share, p.top3_share, { good: 'down', mode: 'pts' }), spark: sparkOk ? sparkline(completeOnly(top3Series)) : ''
     }),
     hasOrders && tile({
       label: t('kpi.avgOrder'), value: money0(k.biz.avg_revenue), sub: [t('kpi.avgOrderSub', { n: num(k.biz.avg_units, 1), orders: num(k.biz.orders) })],
-      delta: deltaBadge(k.biz.avg_revenue, p.biz_avg_revenue), spark: hasTrend ? sparkline(orderRevenueSeries) : ''
+      delta: deltaBadge(k.biz.avg_revenue, p.biz_avg_revenue), spark: sparkOk ? sparkline(completeOnly(orderRevenueSeries)) : ''
     })
   ].filter(Boolean).join('');
 
@@ -668,7 +673,12 @@ function renderOps(body, boot, k) {
   const f = k.flows;
   const c = k.counts;
   const hasTrend = m.length >= 2;
-  const spark = (fn) => (hasTrend ? sparkline(m.map(fn)) : '');
+  // The little lines in the tiles use complete months only: a month still in progress (or only partly
+  // recorded) is far smaller and would make the line fall at the end while the arrow says "up".
+  const mc = m.filter((x) => !x.partial);
+  const sparkOk = mc.length >= 2;
+  const spark = (fn) => (sparkOk ? sparkline(mc.map(fn)) : '');
+  const completeOnly = (series) => series.filter((_, i) => !m[i].partial);
   const rate = (a, b) => (b > 0 ? a / b : null);
 
   const view = trendRows(k);
