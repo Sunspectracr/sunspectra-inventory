@@ -160,10 +160,12 @@ function alertCandidates_(settings) {
   var products = readTable_('Products').map(stripRow_);
   var activeBySku = {};
   products.forEach(function (p) { if (p.active) activeBySku[p.sku] = p; });
-  var summary = buildSummary_(products, readTable_('Movements'), today, settings);
+  var summary = buildSummary_(products, readTable_('Movements'), today, settings, openOrders_());
 
+  // A product that is already on order is only reported if it has actually run out.
   var items = summary.filter(function (row) {
-    return activeBySku[row.sku] && ALERT_STATUSES.indexOf(row.status) !== -1;
+    if (!activeBySku[row.sku] || ALERT_STATUSES.indexOf(row.status) === -1) return false;
+    return !(row.on_order > 0 && row.status !== 'OUT');
   }).sort(compareUrgency).map(function (row) {
     var p = activeBySku[row.sku];
     return {

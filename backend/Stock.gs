@@ -23,7 +23,8 @@ function buildBootstrap_() {
   var movements = readTable_('Movements');
   var settings = getSettings_();
   var today = todayISO_();
-  var summary = buildSummary_(products, movements, today, settings);
+  var orders = openOrders_();
+  var summary = buildSummary_(products, movements, today, settings, orders);
 
   return {
     today: today,
@@ -33,6 +34,7 @@ function buildBootstrap_() {
     summary: summary,
     stock_kpis: computeStockKpis(products, summary, today, settings),
     sales: salesStats_(movements, today),
+    orders: orders.map(stripRow_),
     customers: distinctCustomers_(movements),
     name_map: readTable_('NameMap').map(stripRow_)
   };
@@ -40,12 +42,13 @@ function buildBootstrap_() {
 
 /**
  * One row per product: stock, value at cost and retail, last sale date, typical movement size
- * (for the typo warning) and the full forecast (see forecast.js / Forecast.gs).
+ * (for the typo warning), what is on order, and the full forecast (see forecast.js / Forecast.gs).
  */
-function buildSummary_(products, movements, today, settings) {
+function buildSummary_(products, movements, today, settings, orders) {
   var forecasts = forecastAll(products, movements, today, settings);
   var bySku = groupBySku_(movements);
   var lastSale = lastSaleBySku_(movements);
+  var onOrder = onOrderBySku_(orders || []);
   return products.map(function (p) {
     var row = forecasts[p.sku];
     var held = Math.max(row.on_hand, 0);
@@ -53,6 +56,9 @@ function buildSummary_(products, movements, today, settings) {
     row.value = held * (p.unit_cost || 0);
     row.value_retail = held * (p.retail_price || 0);
     row.last_sale = lastSale[p.sku] || '';
+    // Open production batches / supplier orders (Reorder plan "On order").
+    row.on_order = onOrder[p.sku] ? onOrder[p.sku].qty : 0;
+    row.order_expected = onOrder[p.sku] ? onOrder[p.sku].expected_on : '';
     return row;
   });
 }

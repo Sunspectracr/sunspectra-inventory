@@ -29,7 +29,10 @@ var ACTIONS = {
   // listRecipients is a write: the first time, it moves the old alert list and creates the hourly check.
   listRecipients:   ['listRecipients_', true],
   saveRecipient:    ['saveRecipient_', true],
-  removeRecipient:  ['removeRecipient_', true]
+  removeRecipient:  ['removeRecipient_', true],
+  createOrder:      ['createOrder_', true],
+  receiveOrder:     ['receiveOrder_', true],
+  cancelOrder:      ['cancelOrder_', true]
 };
 
 /** A GET just says the API is alive (handy to test the deployment URL in a browser). */

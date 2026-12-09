@@ -56,6 +56,13 @@ var SCHEMA = {
     ['created_at', 'ts'], ['updated_at', 'ts'], ['last_sent', 'date'],
     ['minute', 'int']   // 0-59, added after hour; empty in older rows means :00
   ],
+  // Production batches and supplier orders placed from the Reorder plan (Orders.gs).
+  Orders: [
+    ['order_id', 'str'], ['sku', 'str'], ['qty', 'int'], ['kind', 'str'], ['supplier_id', 'str'],
+    ['ordered_on', 'date'], ['expected_on', 'date'], ['reference', 'str'], ['note', 'str'], ['est_cost', 'num'],
+    ['status', 'str'], ['received_on', 'date'], ['received_qty', 'int'],
+    ['created_by', 'str'], ['created_at', 'ts'], ['updated_at', 'ts'], ['closed_by', 'str']
+  ],
   // Remembers "this name in a sales file means this SKU" (used by the import page).
   NameMap: [
     ['source_name', 'str'], ['sku', 'str'], ['created_at', 'ts']

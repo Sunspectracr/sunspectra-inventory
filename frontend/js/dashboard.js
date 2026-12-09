@@ -202,7 +202,8 @@ function drawAttention(el, rows, products, today) {
       const overdue = r.reorder_by_date && r.reorder_by_date < today;
       return `<tr>
         <td><a href="#/products/${encodeURIComponent(r.sku)}">${esc(productLabel(products[r.sku]))}</a>
-          <div class="muted small">${esc(r.sku)}${r.low_data ? ` · ${esc(t('fc.lowData'))}` : ''}</div></td>
+          <div class="muted small">${esc(r.sku)}${r.low_data ? ` · ${esc(t('fc.lowData'))}` : ''}</div>
+          ${r.on_order ? `<div class="small" style="color:var(--brand)">${esc(t('dash.onOrder', { qty: num(r.on_order), date: fmtDate(r.order_expected) }))}</div>` : ''}</td>
         <td class="num">${num(r.on_hand)}</td>
         <td class="num">${num(r.avg_daily, 1)}</td>
         <td class="num">${esc(coverText(r))}</td>
